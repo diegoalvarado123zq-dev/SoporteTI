@@ -1,0 +1,289 @@
+{
+  "info": {
+    "name": "Prueba Tickets API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Coleccion de endpoints y casos de prueba (exito/error) para la API de tickets."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost/prueba_tickets" },
+    { "key": "apiKey", "value": "mi-clave-secreta-ti-2026" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "401 - Sin API Key",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/tecnicos" }
+        }
+      ]
+    },
+    {
+      "name": "Usuarios",
+      "item": [
+        {
+          "name": "200 - Consultar usuario",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/usuarios/U001"
+          }
+        },
+        {
+          "name": "404 - Usuario no encontrado",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/usuarios/NO_EXISTE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tecnicos",
+      "item": [
+        {
+          "name": "200 - Listar tecnicos activos",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/tecnicos"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Categorias",
+      "item": [
+        {
+          "name": "200 - Listar categorias",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/categorias"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tickets Consulta",
+      "item": [
+        {
+          "name": "200 - Listar tickets paginado",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/tickets?page=1&per_page=10"
+          }
+        },
+        {
+          "name": "200 - Listar tickets con filtros",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/tickets?estado=ABIERTO&prioridad=Alta&tecnico=1&q=correo"
+          }
+        },
+        {
+          "name": "200 - Detalle ticket",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000001"
+          }
+        },
+        {
+          "name": "404 - Ticket no encontrado",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/api/tickets/TK-2099-999999"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tickets Creacion",
+      "item": [
+        {
+          "name": "201 - Crear ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario_codigo\": \"U001\",\n  \"categoria_id\": 2,\n  \"tecnico_id\": 3,\n  \"prioridad\": \"Alta\",\n  \"descripcion\": \"El equipo presenta fallas intermitentes al iniciar sesion en la red corporativa.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/tickets"
+          }
+        },
+        {
+          "name": "422 - Validacion descripcion corta",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario_codigo\": \"U001\",\n  \"categoria_id\": 1,\n  \"tecnico_id\": 1,\n  \"prioridad\": \"Alta\",\n  \"descripcion\": \"muy corta\"\n}"
+            },
+            "url": "{{baseUrl}}/api/tickets"
+          }
+        },
+        {
+          "name": "422 - Usuario inactivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario_codigo\": \"U010\",\n  \"categoria_id\": 1,\n  \"tecnico_id\": 1,\n  \"prioridad\": \"Media\",\n  \"descripcion\": \"Usuario inactivo no debe poder registrar tickets de soporte.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/tickets"
+          }
+        },
+        {
+          "name": "422 - Tecnico al tope (crear)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario_codigo\": \"U001\",\n  \"categoria_id\": 1,\n  \"tecnico_id\": 1,\n  \"prioridad\": \"Baja\",\n  \"descripcion\": \"Prueba de bloqueo por limite de 5 tickets activos asignados al tecnico.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/tickets"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tickets Estado",
+      "item": [
+        {
+          "name": "200 - ABIERTO a EN CURSO",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"estado\": \"EN CURSO\",\n  \"observacion\": \"Tecnico inicia diagnostico.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000001/estado"
+          }
+        },
+        {
+          "name": "200 - EN CURSO a CERRADO",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"estado\": \"CERRADO\",\n  \"observacion\": \"Se reemplazo el componente defectuoso y se valido el funcionamiento.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000001/estado"
+          }
+        },
+        {
+          "name": "422 - Cierre sin observacion",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"estado\": \"CERRADO\",\n  \"observacion\": \"\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000002/estado"
+          }
+        },
+        {
+          "name": "409 - Transicion invalida ABIERTO->CERRADO",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"estado\": \"CERRADO\",\n  \"observacion\": \"Intento de saltar flujo.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000003/estado"
+          }
+        },
+        {
+          "name": "409 - Ticket cerrado no modificable",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"estado\": \"EN CURSO\",\n  \"observacion\": \"Intento de reabrir.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000015/estado"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tickets Reasignacion",
+      "item": [
+        {
+          "name": "200 - Reasignar tecnico",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"tecnico_id\": 3,\n  \"observacion\": \"Reasignado por balance de carga.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000003/tecnico"
+          }
+        },
+        {
+          "name": "409 - Tecnico al tope (reasignar)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"tecnico_id\": 1,\n  \"observacion\": \"Prueba de tope de carga.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000011/tecnico"
+          }
+        },
+        {
+          "name": "409 - No reasignar ticket cerrado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"tecnico_id\": 2,\n  \"observacion\": \"No debe permitirse.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000015/tecnico"
+          }
+        },
+        {
+          "name": "422 - Tecnico inexistente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"tecnico_id\": 999,\n  \"observacion\": \"Tecnico no existe.\"\n}" },
+            "url": "{{baseUrl}}/api/tickets/TK-2026-000003/tecnico"
+          }
+        }
+      ]
+    }
+  ]
+}
