@@ -1,0 +1,4 @@
+/config/conf.php
+*.log
+.DS_Store
+Thumbs.db
