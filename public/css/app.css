@@ -1,0 +1,12 @@
+/* Estilos base SPA */
+:root { color-scheme: light; }
+.table td, .table th { vertical-align: middle; }
+#detalle-panel pre { white-space: pre-wrap; margin-bottom: 0; }
+.historial-list { border-left: 2px solid #dee2e6; margin-left: .5rem; padding-left: 1rem; }
+.historial-item { position: relative; margin-bottom: 1rem; }
+.historial-item::before { content: ""; position: absolute; left: -1.35rem; top: .25rem; width: .65rem; height: .65rem; background: #0d6efd; border-radius: 50%; }
+.clickable-row { cursor: pointer; }
+.badge-sla-vencido { background-color: #dc3545; }
+.badge-sla-por-vencer { background-color: #ffc107; color: #212529; }
+.badge-sla-a-tiempo { background-color: #198754; }
+#usuario-detalle { min-height: 38px; display: flex; align-items: center; }
