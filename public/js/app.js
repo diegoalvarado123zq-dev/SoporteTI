@@ -4,7 +4,7 @@
 (() => {
     'use strict';
 
-    const API = 'api/index.php';
+    const API = (window.APP_CONFIG && window.APP_CONFIG.apiBase) || 'api/index.php';
     const KEY = (window.APP_CONFIG && window.APP_CONFIG.apiKey) || '';
     const state = {
         page: 1,
