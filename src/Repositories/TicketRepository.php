@@ -123,36 +123,33 @@ final class TicketRepository
     public function crear(array $datos, string $numero, string $fechaLimite): array
     {
         // La transaccion la gestiona TicketService (incluye el consecutivo).
-        {
-            $stmt = $this->pdo->prepare(
-                'INSERT INTO tickets (numero, usuario_id, categoria_id, tecnico_id,
-                    descripcion, prioridad, estado, fecha_creacion, fecha_limite)
-                 VALUES (:numero, :usuario_id, :categoria_id, :tecnico_id,
-                    :descripcion, :prioridad, "ABIERTO", NOW(), :fecha_limite)'
-            );
-            $stmt->execute([
-                'numero' => $numero,
-                'usuario_id' => $datos['usuario_id'],
-                'categoria_id' => $datos['categoria_id'],
-                'tecnico_id' => $datos['tecnico_id'],
-                'descripcion' => $datos['descripcion'],
-                'prioridad' => $datos['prioridad'],
-                'fecha_limite' => $fechaLimite,
-            ]);
-            $id = (int) $this->pdo->lastInsertId();
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO tickets (numero, usuario_id, categoria_id, tecnico_id,
+                descripcion, prioridad, estado, fecha_creacion, fecha_limite)
+             VALUES (:numero, :usuario_id, :categoria_id, :tecnico_id,
+                :descripcion, :prioridad, "ABIERTO", NOW(), :fecha_limite)'
+        );
+        $stmt->execute([
+            'numero' => $numero,
+            'usuario_id' => $datos['usuario_id'],
+            'categoria_id' => $datos['categoria_id'],
+            'tecnico_id' => $datos['tecnico_id'],
+            'descripcion' => $datos['descripcion'],
+            'prioridad' => $datos['prioridad'],
+            'fecha_limite' => $fechaLimite,
+        ]);
+        $id = (int) $this->pdo->lastInsertId();
 
-            $hist = $this->pdo->prepare(
-                'INSERT INTO ticket_historial (ticket_id, tipo_evento, estado_nuevo,
-                    tecnico_nuevo, observacion)
-                 VALUES (:id, "CREACION", "ABIERTO", :tecnico, :obs)'
-            );
-            $hist->execute([
-                'id' => $id,
-                'tecnico' => $datos['tecnico_id'],
-                'obs' => 'Ticket registrado por el auxiliar de TI.',
-            ]);
-
-        }
+        $hist = $this->pdo->prepare(
+            'INSERT INTO ticket_historial (ticket_id, tipo_evento, estado_nuevo,
+                tecnico_nuevo, observacion)
+             VALUES (:id, "CREACION", "ABIERTO", :tecnico, :obs)'
+        );
+        $hist->execute([
+            'id' => $id,
+            'tecnico' => $datos['tecnico_id'],
+            'obs' => 'Ticket registrado por el auxiliar de TI.',
+        ]);
 
         return $this->findByNumero($numero) ?? [];
     }
@@ -160,6 +157,12 @@ final class TicketRepository
     /** Reserva el siguiente consecutivo del anio dentro de la transaccion. */
     public function siguienteNumero(int $anio): string
     {
+        // Asegura la fila del anio: en el cambio de anio (o en una base nueva)
+        // todavia no existe. INSERT IGNORE no toca el contador si ya existe.
+        $this->pdo->prepare(
+            'INSERT IGNORE INTO ticket_consecutivos (anio, ultimo_numero) VALUES (:anio, 0)'
+        )->execute(['anio' => $anio]);
+
         $stmt = $this->pdo->prepare(
             'SELECT ultimo_numero FROM ticket_consecutivos WHERE anio = :anio FOR UPDATE'
         );
