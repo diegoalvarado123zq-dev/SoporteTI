@@ -1,4 +1,19 @@
-/config/conf.php
+# Credenciales y configuracion real (versionar solo *.example.php)
+/config/config.php
+/.env
+
+# Dependencias y artefactos generados
+/vendor/
+/node_modules/
 *.log
+/cache/
+*.cache
+
+# Archivos del sistema
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# Exportaciones temporales
+*.zip
+*.sql.bak
