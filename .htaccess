@@ -9,12 +9,16 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # API REST: /api/tickets -> public/api/index.php/tickets (PATH_INFO).
+    # El proxy de la SPA (spa.php) se sirve como archivo real.
+    RewriteRule ^api/(?!spa\.php$)(.*)$ public/api/index.php/$1 [QSA,L]
+
     # Si la peticion es un archivo o carpeta real, no la reescribimos
     # (css, js, docs, api, imagenes, etc. se sirven directamente).
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
 
-    # Todo lo demas se resolvia en el index de la raiz.
+    # Todo lo demas se resuelve en el index de la raiz.
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
 

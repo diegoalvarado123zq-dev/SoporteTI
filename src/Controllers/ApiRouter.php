@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Middleware\ApiKeyMiddleware;
+use App\Middleware\ApiAuth;
 use App\Services\SlaService;
 use App\Services\TicketService;
 use App\Services\UsuarioService;
@@ -16,13 +16,13 @@ final class ApiRouter
         private readonly TicketService $service,
         private readonly SlaService $sla,
         private readonly UsuarioService $usuarios,
-        private readonly ApiKeyMiddleware $auth,
+        private readonly ApiAuth $auth,
     ) {}
 
     public function despachar(string $metodo, string $ruta): void
     {
         if (!$this->auth->verificar()) {
-            ApiResponder::error(401, 'SIN_API_KEY', 'Se requiere una clave X-API-Key valida.');
+            ApiResponder::error(401, $this->auth->codigoError(), $this->auth->mensajeError());
             return;
         }
 

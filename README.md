@@ -56,9 +56,14 @@ propia mediante Fetch API; no hay consultas SQL en las vistas.
    También funciona con el servidor embebido:
    `http://127.0.0.1:8099/index.php`.
 
-   La clave configurada se inyecta de forma segura en
-   `window.APP_CONFIG.apiKey` y se envía como `X-API-Key` en cada petición.
+   La SPA no conoce la clave de la API. El navegador envía el token de su
+   sesión (`X-Api-Token`) a `public/api/spa.php`, y ese proxy agrega la clave
+   privada en el servidor antes de llamar al mismo router de la API.
    Las rutas CSS/JS/API se calculan automáticamente según la URL base.
+
+   La API pública queda en `/api/`:
+   `http://localhost/prueba_tickets/api/tickets` (Apache, regla del
+   `.htaccess`) o `http://127.0.0.1:8099/api/tickets` (servidor embebido).
 
 ## Estructura del proyecto
 
@@ -74,22 +79,26 @@ docs/
   ia/prompts.md            Prompts registrados (uso de IA)
   ia/metodologia.md        Metodología de trabajo con IA
 public/
-  index.php                Entrada de la SPA
-  api/index.php            Entrada de la API REST (bootstrap + autoload)
+  index.php                Entrada de la SPA (crea la sesión y el token)
+  api/index.php            API REST para consumidores externos (X-API-Key)
+  api/spa.php              Proxy de la SPA (token de sesión, sin clave en el cliente)
   css/app.css              Diseño del sistema
   js/app.js                Lógica de la SPA
 src/
+  autoload.php              Autoload PSR-4 mínimo
   Database/Conexion.php    Fabrica PDO
   Repositories/            Acceso a datos (SQL parametrizado)
   Services/                Reglas de negocio, SLA y validación
-  Controllers/             ApiRouter y ApiResponder
-  Middleware/              ApiKeyMiddleware
+  Controllers/             ApiRouter, ApiResponder y ApiBootstrap
+  Middleware/              ApiKeyMiddleware, SpaTokenMiddleware y ApiAuth
 ```
 
 ## API REST
 
 Base: `/api/`. Todas las respuestas son JSON (`Content-Type: application/json`)
 y requieren el encabezado `X-API-Key`. Sin clave o con clave inválida: **401**.
+La clave vive solo en `config/config.php` y nunca se envía al navegador.
+La SPA usa el proxy `public/api/spa.php` con el token de su sesión.
 
 | Método | Ruta | Descripción | Códigos |
 |---|---|---|---|
@@ -106,7 +115,7 @@ y requieren el encabezado `X-API-Key`. Sin clave o con clave inválida: **401**.
 ### Ejemplos de llamada
 
 ```powershell
-$h = @{ 'X-API-Key' = '<tu-clave-privada>' }
+$h = @{ 'X-API-Key' = '<tu-clave-privada>' }  # la de config/config.php
 
 # Lista paginada
 Invoke-RestMethod 'http://127.0.0.1:8099/api/tickets?page=1&per_page=10' -Headers $h
