@@ -8,32 +8,47 @@ use PDO;
 
 final class TecnicoRepository
 {
-    public function __construct(private readonly PDO $pdo)
-    {
-    }
+    public function __construct(private readonly PDO $pdo) {}
 
-    public function findActive(): array
+    /**
+     * Tecnicos activos con su carga de tickets no cerrados.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findActivosConCarga(): array
     {
         $sql = "SELECT t.id, t.codigo, t.nombres, t.apellidos, t.especialidad,
-                       COALESCE(SUM(CASE WHEN tk.estado IN ('ABIERTO','EN CURSO') THEN 1 ELSE 0 END), 0) AS tickets_activos
-                FROM tecnicos t
-                LEFT JOIN tickets tk ON tk.tecnico_id = t.id
-                WHERE t.activo = 1
-                GROUP BY t.id, t.codigo, t.nombres, t.apellidos, t.especialidad
-                ORDER BY tickets_activos ASC, t.apellidos ASC, t.nombres ASC";
+                       (SELECT COUNT(*) FROM tickets tk
+                         WHERE tk.tecnico_id = t.id AND tk.estado <> 'CERRADO') AS carga
+                  FROM tecnicos t
+                 WHERE t.activo = 1
+                 ORDER BY carga ASC, t.id ASC";
 
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute();
-
-        return $stmt->fetchAll();
+        return $this->pdo->query($sql)->fetchAll();
     }
 
-    public function countActiveTicketsForUpdate(int $tecnicoId): int
+    /** @return array<string,mixed>|null */
+    public function findActivoById(int $id): ?array
     {
-        $sql = "SELECT COUNT(*) FROM tickets WHERE tecnico_id = :tecnico_id AND estado IN ('ABIERTO','EN CURSO') FOR UPDATE";
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->bindValue(':tecnico_id', $tecnicoId, PDO::PARAM_INT);
-        $stmt->execute();
+        $stmt = $this->pdo->prepare(
+            'SELECT id, codigo, nombres, apellidos, especialidad
+               FROM tecnicos WHERE id = :id AND activo = 1 LIMIT 1'
+        );
+        $stmt->execute(['id' => $id]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $row;
+    }
+
+    /** Carga de tickets abiertos/en curso de un tecnico. */
+    public function cargaActiva(int $id): int
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT COUNT(*) FROM tickets
+              WHERE tecnico_id = :id AND estado <> 'CERRADO'"
+        );
+        $stmt->execute(['id' => $id]);
+
         return (int) $stmt->fetchColumn();
     }
 }
