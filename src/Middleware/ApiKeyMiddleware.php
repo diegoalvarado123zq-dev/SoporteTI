@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
-final class ApiKeyMiddleware
+final class ApiKeyMiddleware implements ApiAuth
 {
     public function __construct(private readonly string $apiKey) {}
 
@@ -16,5 +16,15 @@ final class ApiKeyMiddleware
         }
 
         return hash_equals($this->apiKey, $clave);
+    }
+
+    public function codigoError(): string
+    {
+        return 'SIN_API_KEY';
+    }
+
+    public function mensajeError(): string
+    {
+        return 'Se requiere una clave X-API-Key valida.';
     }
 }
