@@ -1,632 +1,456 @@
-const API_BASE = (() => {
-  const base = window.location.pathname.replace(/\/$/, "");
-  return base.endsWith("/public") ? base.replace(/\/public$/, "") : base;
+/* ============================================================
+   Soporte TI — SPA (Fetch API). Toda la info viene de /api/*.
+   ============================================================ */
+(() => {
+    'use strict';
+
+    const API = 'api/index.php';
+    const KEY = (window.APP_CONFIG && window.APP_CONFIG.apiKey) || '';
+    const state = {
+        page: 1,
+        perPage: 10,
+        filtros: { estado: '', prioridad: '', tecnico: '', q: '' },
+        tecnicos: [],
+        categorias: [],
+        currentTicket: null,
+        modalNuevo: null,
+        modalDetalle: null,
+        modalReasignar: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[c]);
+
+    async function api(path, options = {}) {
+        const opts = { ...options, headers: { 'X-API-Key': KEY, ...(options.headers || {}) } };
+        if (opts.body && typeof opts.body !== 'string') {
+            opts.headers['Content-Type'] = 'application/json';
+            opts.body = JSON.stringify(opts.body);
+        }
+        const res = await fetch(`${API}${path}`, opts);
+        let data;
+        try { data = await res.json(); } catch { data = { error: { message: 'Respuesta inválida del servidor.' } }; }
+        if (!res.ok) {
+            const err = new Error(data.error?.message || 'Error en la solicitud');
+            err.code = data.error?.code;
+            err.fields = data.error?.fields || {};
+            err.status = res.status;
+            throw err;
+        }
+        return data;
+    }
+
+    function toast(message, type = '') {
+        const el = document.createElement('div');
+        el.className = `toast-custom ${type}`;
+        el.innerHTML = `<i class="bi ${type === 'error' ? 'bi-exclamation-octagon' : type === 'success' ? 'bi-check-circle' : 'bi-info-circle'}"></i><span>${esc(message)}</span>`;
+        $('toastStack').appendChild(el);
+        setTimeout(() => el.remove(), 3800);
+    }
+
+    const badgeEstado = (e) => {
+        const cls = e === 'ABIERTO' ? 'st-abierto' : e === 'EN CURSO' ? 'st-curso' : 'st-cerrado';
+        const label = e === 'EN CURSO' ? 'EN CURSO' : e;
+        return `<span class="badge-status ${cls}">${esc(label)}</span>`;
+    };
+    const badgePrioridad = (p) => {
+        const cls = p === 'Alta' ? 'p-alta' : p === 'Media' ? 'p-media' : 'p-baja';
+        return `<span class="badge-prio ${cls}">${esc(p)}</span>`;
+    };
+    const badgeSla = (s) => {
+        if (!s) return '';
+        const map = {
+            'VENCIDO': ['sla-bad', 'bi-exclamation-triangle-fill', 'VENCIDO'],
+            'POR VENCER': ['sla-warn', 'bi-clock-history', 'POR VENCER'],
+            'EN PLAZO': ['sla-ok', 'bi-check2-circle', 'EN PLAZO'],
+            'CERRADO': ['sla-done', 'bi-check-circle', 'CERRADO'],
+        };
+        const [cls, icon, label] = map[s.indicador] || map['EN PLAZO'];
+        return `<span class="badge-sla ${cls}"><i class="bi ${icon}"></i>${label}</span>`;
+    };
+
+    /* ---------- Navegacion ---------- */
+    function setView(view) {
+        document.querySelectorAll('.view').forEach((v) => v.classList.add('d-none'));
+        const target = $(`view-${view}`);
+        if (target) target.classList.remove('d-none');
+        document.querySelectorAll('.sidebar-nav .nav-link').forEach((a) => a.classList.remove('active'));
+        const link = document.querySelector(`.sidebar-nav .nav-link[data-view="${view}"]`);
+        if (link) link.classList.add('active');
+        const titles = {
+            dashboard: ['Panel de control', 'Dashboard'],
+            tickets: ['Gestión', 'Tickets'],
+            tecnicos: ['Gestión', 'Técnicos'],
+            categorias: ['Gestión', 'Categorías'],
+            acerca: ['Sistema', 'Acerca de'],
+        };
+        const [k, t] = titles[view] || titles.dashboard;
+        $('pageKicker').textContent = k;
+        $('pageTitle').textContent = t;
+        $('sidebar').classList.remove('open');
+        if (view === 'tickets') cargarTickets();
+        if (view === 'tecnicos') renderTeamCards();
+        if (view === 'categorias') renderCategoryCards();
+    }
+
+    document.querySelectorAll('[data-view]').forEach((el) => el.addEventListener('click', (e) => {
+        e.preventDefault();
+        setView(el.dataset.view);
+    }));
+
+    $('sidebarToggle').addEventListener('click', () => $('sidebar').classList.toggle('open'));
+    $('btnRefresh').addEventListener('click', async () => {
+        await Promise.all([cargarResumen(), cargarRecientes(), cargarTickets(), cargarTecnicos()]);
+        toast('Datos actualizados', 'success');
+    });
+
+    /* ---------- Catalogos ---------- */
+    async function cargarTecnicos() {
+        try {
+            const res = await api('/tecnicos');
+            state.tecnicos = res.data || [];
+            const sel = $('filterTecnico');
+            sel.innerHTML = '<option value="">Todos</option>' + state.tecnicos
+                .map((t) => `<option value="${t.id}">${esc(t.nombres)} ${esc(t.apellidos)}</option>`).join('');
+            renderTeamLoad();
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
+    async function cargarCategorias() {
+        try {
+            const res = await api('/categorias');
+            state.categorias = res.data || [];
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
+    /* ---------- Dashboard ---------- */
+    async function cargarResumen() {
+        try {
+            const r = await api('/resumen');
+            const p = r.por_estado || {};
+            $('statsGrid').innerHTML = [
+                statCard('bi-collection-fill', r.total, 'Total tickets', 'blue'),
+                statCard('bi-hourglass-split', p.ABIERTO || 0, 'Abiertos', 'navy'),
+                statCard('bi-gear-wide-connected', p['EN CURSO'] || 0, 'En curso', 'amber'),
+                statCard('bi-check2-square', p.CERRADO || 0, 'Cerrados', 'green'),
+                statCard('bi-exclamation-triangle-fill', r.vencidos, 'Vencidos', 'red'),
+            ].join('');
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
+    function statCard(icon, value, label, tone) {
+        return `<div class="stat-card stat-tone-${tone}">
+            <div class="stat-icon"><i class="bi ${icon}"></i></div>
+            <div class="stat-body"><div class="stat-value">${value}</div><div class="stat-label">${label}</div></div>
+        </div>`;
+    }
+
+    function renderTeamLoad() {
+        const el = $('teamLoad');
+        if (!state.tecnicos.length) { el.innerHTML = '<p class="text-muted">Sin datos</p>'; return; }
+        el.innerHTML = state.tecnicos.map((t) => {
+            const pct = Math.min(100, (t.carga / 5) * 100);
+            const color = t.carga >= 5 ? 'var(--red)' : t.carga >= 3 ? 'var(--amber)' : 'var(--green)';
+            return `<div class="load-item">
+                <div class="load-head"><span class="load-name">${esc(t.nombres)} ${esc(t.apellidos)}</span>
+                <span class="load-count">${t.carga} / 5</span></div>
+                <div class="progress"><div class="progress-bar" style="width:${pct}%;background:${color}"></div></div>
+            </div>`;
+        }).join('');
+    }
+
+    function renderTeamCards() {
+        $('teamCards').innerHTML = state.tecnicos.map((t) => {
+            const pct = Math.min(100, (t.carga / 5) * 100);
+            const color = t.carga >= 5 ? 'var(--red)' : t.carga >= 3 ? 'var(--amber)' : 'var(--green)';
+            return `<div class="mini-card">
+                <div class="mini-card-head">
+                    <div class="mini-avatar">${esc(t.nombres[0])}${esc(t.apellidos[0])}</div>
+                    <div><h6>${esc(t.nombres)} ${esc(t.apellidos)}</h6><small>${esc(t.especialidad || 'Soporte general')}</small></div>
+                </div>
+                <div class="load-head mt-3"><span class="load-count">Carga activa</span><span class="load-count">${t.carga}/5</span></div>
+                <div class="progress"><div class="progress-bar" style="width:${pct}%;background:${color}"></div></div>
+                <small class="text-muted d-block mt-2">Código ${esc(t.codigo)}</small>
+            </div>`;
+        }).join('');
+    }
+
+    function renderCategoryCards() {
+        $('categoryCards').innerHTML = state.categorias.map((c) => `
+            <div class="mini-card"><div class="mini-card-head">
+                <div class="mini-avatar"><i class="bi bi-tag"></i></div>
+                <div><h6>${esc(c.nombres)}</h6><small>ID ${c.id} · Activa</small></div>
+            </div></div>`).join('');
+    }
+
+    async function cargarRecientes() {
+        try {
+            const r = await api('/tickets?per_page=6');
+            $('recentTickets').innerHTML = (r.data || []).map((t) => `
+                <div class="recent-row" data-numero="${esc(t.numero)}">
+                    <div class="recent-main">
+                        <div class="recent-num">${esc(t.numero)}</div>
+                        <div class="recent-desc">${esc(t.descripcion)}</div>
+                    </div>
+                    ${badgeEstado(t.estado)}${badgeSla(t.sla)}
+                </div>`).join('') || '<p class="text-muted">No hay tickets.</p>';
+            document.querySelectorAll('.recent-row').forEach((row) => row.addEventListener('click', () => abrirDetalle(row.dataset.numero)));
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
+    /* ---------- Tabla ---------- */
+    async function cargarTickets() {
+        const q = new URLSearchParams({
+            estado: state.filtros.estado, prioridad: state.filtros.prioridad,
+            tecnico: state.filtros.tecnico, q: state.filtros.q,
+            page: String(state.page), per_page: String(state.perPage),
+        });
+        try {
+            const r = await api(`/tickets?${q}`);
+            const rows = r.data || [];
+            $('ticketsBody').innerHTML = rows.length ? rows.map((t) => `
+                <tr data-numero="${esc(t.numero)}">
+                    <td><span class="ticket-num">${esc(t.numero)}</span></td>
+                    <td>${esc(t.usuario)}</td>
+                    <td>${esc(t.categoria)}</td>
+                    <td>${badgePrioridad(t.prioridad)}</td>
+                    <td>${esc(t.tecnico)}</td>
+                    <td>${badgeEstado(t.estado)}</td>
+                    <td>${esc(t.fecha_creacion)}</td>
+                    <td>${badgeSla(t.sla)}</td>
+                </tr>`).join('') : '<tr><td colspan="8" class="text-center py-5 text-muted">No se encontraron tickets</td></tr>';
+            document.querySelectorAll('#ticketsBody tr[data-numero]').forEach((tr) =>
+                tr.addEventListener('click', () => abrirDetalle(tr.dataset.numero)));
+
+            const m = r.meta || {};
+            $('tableInfo').textContent = `Mostrando ${rows.length} de ${m.total || 0} tickets · Página ${m.page || 1}`;
+            $('navTicketsCount').textContent = m.total || 0;
+            renderPaginacion(m.page || 1, Math.ceil((m.total || 0) / (m.per_page || state.perPage)));
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
+    function renderPaginacion(page, pages) {
+        const el = $('pagination');
+        let html = `<button ${page <= 1 ? 'disabled' : ''} data-page="${page - 1}">‹</button>`;
+        for (let i = 1; i <= pages; i++) {
+            html += `<button class="${i === page ? 'active' : ''}" data-page="${i}">${i}</button>`;
+        }
+        html += `<button ${page >= pages ? 'disabled' : ''} data-page="${page + 1}">›</button>`;
+        el.innerHTML = html;
+        el.querySelectorAll('button[data-page]').forEach((b) => b.addEventListener('click', () => {
+            state.page = Number(b.dataset.page);
+            cargarTickets();
+        }));
+    }
+
+    let debounce;
+    ['filterEstado', 'filterPrioridad', 'filterTecnico'].forEach((id) =>
+        $(id).addEventListener('change', () => {
+            state.filtros[id.replace('filter', '').toLowerCase()] = $(id).value;
+            state.page = 1; cargarTickets();
+        }));
+    $('filterQ').addEventListener('input', (e) => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => { state.filtros.q = e.target.value; state.page = 1; cargarTickets(); }, 300);
+    });
+    $('btnLimpiar').addEventListener('click', () => {
+        ['filterEstado', 'filterPrioridad', 'filterTecnico', 'filterQ', 'globalSearch'].forEach((id) => { $(id).value = ''; });
+        state.filtros = { estado: '', prioridad: '', tecnico: '', q: '' };
+        state.page = 1; cargarTickets();
+    });
+    $('globalSearch').addEventListener('input', (e) => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => {
+            $('filterQ').value = e.target.value;
+            state.filtros.q = e.target.value; state.page = 1;
+            if ($('view-tickets').classList.contains('d-none')) setView('tickets'); else cargarTickets();
+        }, 300);
+    });
+
+    /* ---------- Registro ---------- */
+    function abrirNuevo() {
+        $('formNuevo').reset();
+        $('usuarioHint').textContent = '';
+        $('usuarioHint').className = 'field-hint';
+        $('formError').classList.add('d-none');
+        $('charCount').textContent = '0 / 1000';
+        $('nuevoCategoria').innerHTML = '<option value="">Seleccionar</option>' + state.categorias
+            .map((c) => `<option value="${c.id}">${esc(c.nombres)}</option>`).join('');
+        actualizarOpcionesTecnico();
+        state.modalNuevo.show();
+    }
+
+    function actualizarOpcionesTecnico() {
+        const disp = state.tecnicos.filter((t) => t.carga < 5);
+        const sugerido = disp.length ? disp[0] : null;
+        $('nuevoTecnico').innerHTML = '<option value="">Seleccionar</option>' + state.tecnicos.map((t) => `
+            <option value="${t.id}" ${t.carga >= 5 ? 'disabled' : ''}>
+                ${esc(t.nombres)} ${esc(t.apellidos)} — ${t.carga}/5 ${t.carga >= 5 ? '(tope)' : ''}
+            </option>`).join('');
+        if (sugerido) {
+            $('nuevoTecnico').value = String(sugerido.id);
+            $('tecnicoHint').textContent = `Sugerido: ${sugerido.nombres} (menor carga: ${sugerido.carga}/5)`;
+            $('tecnicoHint').className = 'field-hint ok';
+        } else {
+            $('tecnicoHint').textContent = 'Todos los técnicos están al tope de carga.';
+            $('tecnicoHint').className = 'field-hint bad';
+        }
+    }
+
+    $('navNuevo').addEventListener('click', (e) => { e.preventDefault(); abrirNuevo(); });
+    $('btnNuevoTop').addEventListener('click', abrirNuevo);
+
+    let userDebounce;
+    $('nuevoCodigo').addEventListener('input', (e) => {
+        clearTimeout(userDebounce);
+        const codigo = e.target.value.trim();
+        const hint = $('usuarioHint');
+        if (!codigo) { hint.textContent = ''; hint.className = 'field-hint'; return; }
+        userDebounce = setTimeout(async () => {
+            try {
+                const u = await api(`/usuarios/${encodeURIComponent(codigo)}`);
+                hint.innerHTML = `<div class="usuario-card"><strong>${esc(u.nombres)} ${esc(u.apellidos)}</strong><br>${esc(u.cargo)} · ${esc(u.area)}</div>`;
+                hint.className = 'field-hint ok';
+            } catch {
+                hint.innerHTML = '<div class="usuario-card bad">Código no existe o usuario inactivo.</div>';
+                hint.className = 'field-hint bad';
+            }
+        }, 250);
+    });
+
+    $('nuevoDescripcion').addEventListener('input', (e) => {
+        const n = e.target.value.length;
+        $('charCount').textContent = `${n} / 1000`;
+        $('charCount').style.color = n < 20 ? 'var(--red)' : 'var(--muted)';
+    });
+
+    $('formNuevo').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnGuardar');
+        const errorBox = $('formError');
+        errorBox.classList.add('d-none');
+        btn.disabled = true;
+        try {
+            const ticket = await api('/tickets', {
+                method: 'POST',
+                body: {
+                    codigo_usuario: $('nuevoCodigo').value.trim(),
+                    categoria_id: Number($('nuevoCategoria').value),
+                    descripcion: $('nuevoDescripcion').value.trim(),
+                    prioridad: $('nuevoPrioridad').value,
+                    tecnico_id: Number($('nuevoTecnico').value),
+                },
+            });
+            state.modalNuevo.hide();
+            toast(`Ticket ${ticket.numero} registrado`, 'success');
+            await Promise.all([cargarResumen(), cargarRecientes(), cargarTickets(), cargarTecnicos(), cargarCategorias()]);
+        } catch (err) {
+            const campos = Object.values(err.fields || {});
+            errorBox.innerHTML = `<strong>${esc(err.message)}</strong>${campos.length ? '<ul class="mb-0 mt-2">' + campos.map((c) => `<li>${esc(c)}</li>`).join('') + '</ul>' : ''}`;
+            errorBox.classList.remove('d-none');
+        } finally { btn.disabled = false; }
+    });
+
+    /* ---------- Detalle ---------- */
+    async function abrirDetalle(numero) {
+        try {
+            const t = await api(`/tickets/${encodeURIComponent(numero)}`);
+            state.currentTicket = t;
+            $('detalleNumero').innerHTML = `<i class="bi bi-ticket-detailed"></i> ${esc(t.numero)} ${badgeEstado(t.estado)} ${badgeSla(t.sla)}`;
+            $('detalleMeta').textContent = `Creado ${t.fecha_creacion} · Límite SLA ${t.fecha_limite}`;
+            $('detalleBody').innerHTML = `
+                <div class="detail-grid">
+                    ${field('Solicitante', t.usuario)}${field('Categoría', t.categoria)}
+                    ${field('Prioridad', t.prioridad)}${field('Técnico', t.tecnico)}
+                    ${field('Fecha límite', t.fecha_limite)}${field('Cierre', t.fecha_cierre || '—')}
+                </div>
+                <div class="detail-section-title">Descripción</div>
+                <div class="tl-obs">${esc(t.descripcion)}</div>
+                ${t.solucion ? `<div class="detail-section-title">Solución aplicada</div><div class="tl-obs">${esc(t.solucion)}</div>` : ''}
+                <div class="detail-section-title">Historial de cambios</div>
+                <div class="timeline">${(t.historial || []).map((h) => `
+                    <div class="tl-item">
+                        <div class="tl-title">${esc(h.tipo_evento.replace('_', ' '))}
+                            ${h.estado_anterior ? `<span class="text-muted">(${esc(h.estado_anterior)} → ${esc(h.estado_nuevo)})</span>` : ''}</div>
+                        <div class="tl-meta">${esc(h.fecha_evento)}${h.tecnico_anterior || h.tecnico_nuevo ? ` · ${esc(h.tecnico_anterior || '—')} → ${esc(h.tecnico_nuevo || '—')}` : ''}</div>
+                        <div class="tl-obs">${esc(h.observacion || '—')}</div>
+                    </div>`).join('')}</div>`;
+
+            const footer = $('detalleFooter');
+            let botones = '<button class="btn btn-outline-custom" data-bs-dismiss="modal">Cerrar</button>';
+            if (t.estado === 'ABIERTO') {
+                botones += `<button class="btn btn-primary-custom" id="btnIniciar"><i class="bi bi-play-fill"></i> Poner en curso</button>`;
+            }
+            if (t.estado === 'EN CURSO') {
+                botones += `<button class="btn btn-outline-custom" id="btnReasignarOpen"><i class="bi bi-arrow-left-right"></i> Reasignar</button>
+                    <button class="btn btn-primary-custom" id="btnCerrarOpen"><i class="bi bi-check2"></i> Cerrar ticket</button>`;
+            }
+            footer.innerHTML = botones;
+
+            if ($('btnIniciar')) $('btnIniciar').addEventListener('click', () => cambiarEstado(t.numero, 'EN CURSO', 'Técnico inicia diagnóstico.'));
+            if ($('btnReasignarOpen')) $('btnReasignarOpen').addEventListener('click', () => abrirReasignar(t));
+            if ($('btnCerrarOpen')) $('btnCerrarOpen').addEventListener('click', () => cerrarTicket(t));
+
+            state.modalDetalle.show();
+        } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function field(label, value) {
+        return `<div class="detail-field"><small>${esc(label)}</small><strong>${esc(value ?? '—')}</strong></div>`;
+    }
+
+    async function cambiarEstado(numero, estado, observacion, solucion) {
+        try {
+            const body = { estado, observacion };
+            if (solucion !== undefined) body.solucion = solucion;
+            await api(`/tickets/${encodeURIComponent(numero)}/estado`, { method: 'PATCH', body });
+            state.modalDetalle.hide();
+            toast(`Ticket ${numero} actualizado a ${estado}`, 'success');
+            await Promise.all([cargarResumen(), cargarRecientes(), cargarTickets(), cargarTecnicos()]);
+        } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function cerrarTicket(t) {
+        const solucion = window.prompt('Solución aplicada (obligatoria):');
+        if (solucion === null) return;
+        if (solucion.trim().length < 5) { toast('La solución debe tener al menos 5 caracteres.', 'error'); return; }
+        cambiarEstado(t.numero, 'CERRADO', 'Solución registrada por el auxiliar de TI.', solucion.trim());
+    }
+
+    function abrirReasignar(t) {
+        const disp = state.tecnicos.filter((x) => x.id !== t.tecnico_id && x.carga < 5);
+        $('reasignarTecnico').innerHTML = disp.map((x) => `<option value="${x.id}">${esc(x.nombres)} ${esc(x.apellidos)} — ${x.carga}/5</option>`).join('');
+        $('reasignarObs').value = '';
+        $('reasignarError').classList.add('d-none');
+        state.modalReasignar.show();
+    }
+
+    $('btnReasignar').addEventListener('click', async () => {
+        const t = state.currentTicket;
+        if (!t) return;
+        $('btnReasignar').disabled = true;
+        try {
+            await api(`/tickets/${encodeURIComponent(t.numero)}/tecnico`, {
+                method: 'PATCH',
+                body: { tecnico_id: Number($('reasignarTecnico').value), observacion: $('reasignarObs').value.trim() },
+            });
+            state.modalReasignar.hide();
+            state.modalDetalle.hide();
+            toast(`Ticket ${t.numero} reasignado`, 'success');
+            await Promise.all([cargarResumen(), cargarRecientes(), cargarTickets(), cargarTecnicos()]);
+        } catch (err) {
+            $('reasignarError').textContent = err.message;
+            $('reasignarError').classList.remove('d-none');
+        } finally { $('btnReasignar').disabled = false; }
+    });
+
+    /* ---------- Init ---------- */
+    document.addEventListener('DOMContentLoaded', async () => {
+        state.modalNuevo = new bootstrap.Modal($('modalNuevo'));
+        state.modalDetalle = new bootstrap.Modal($('modalDetalle'));
+        state.modalReasignar = new bootstrap.Modal($('modalReasignar'));
+        await Promise.all([cargarCategorias(), cargarTecnicos(), cargarResumen(), cargarRecientes(), cargarTickets()]);
+    });
 })();
-
-const state = {
-  page: 1,
-  perPage: 10,
-  total: 0,
-  filters: { q: "", estado: "", prioridad: "", tecnico: "" },
-  tecnicos: [],
-  categorias: [],
-  tickets: [],
-  selectedNumero: null,
-  usuario: { codigo: "", valido: false, data: null }
-};
-
-function esc(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function qs(id) { return document.getElementById(id); }
-
-function showAlert(type, message) {
-  const box = qs("alerts");
-  const wrap = document.createElement("div");
-  wrap.className = `alert alert-${type} alert-dismissible fade show`;
-  wrap.innerHTML = `<span>${esc(message)}</span><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>`;
-  box.appendChild(wrap);
-  setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, 4500);
-}
-
-async function apiFetch(path, options = {}) {
-  const apiKey = (window.APP_CONFIG && window.APP_CONFIG.apiKey) || "";
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      "X-API-Key": apiKey,
-      ...(options.headers || {})
-    }
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const err = data && data.error ? data.error : null;
-    const message = err && err.message ? err.message : "Error de API";
-    const fields = err && err.fields && typeof err.fields === "object" ? Object.values(err.fields) : [];
-    const detail = fields.length ? ` (${fields.join(" ")})` : "";
-    const error = new Error(message + detail);
-    error.payload = data;
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
-
-function badgeEstado(estado) {
-  const map = { "ABIERTO": "warning", "EN CURSO": "primary", "CERRADO": "success" };
-  const cls = map[estado] || "secondary";
-  return `<span class="badge text-bg-${cls}">${esc(estado)}</span>`;
-}
-
-function badgePrioridad(prioridad) {
-  const map = { "Alta": "danger", "Media": "warning", "Baja": "secondary" };
-  const cls = map[prioridad] || "secondary";
-  return `<span class="badge text-bg-${cls}">${esc(prioridad)}</span>`;
-}
-
-function badgeSla(sla) {
-  if (!sla) return '<span class="text-muted small">-</span>';
-  if (sla === "Vencido") return '<span class="badge badge-sla-vencido">Vencido</span>';
-  if (sla === "Por vencer") return '<span class="badge badge-sla-por-vencer">Por vencer</span>';
-  if (sla === "A tiempo") return '<span class="badge badge-sla-a-tiempo">A tiempo</span>';
-  return `<span class="badge text-bg-secondary">${esc(sla)}</span>`;
-}
-
-function fmtDate(value) {
-  if (!value) return "-";
-  return String(value);
-}
-
-function setSelectOptions(select, items, placeholder, getValue, getLabel, getDisabled) {
-  const prev = select.value;
-  select.innerHTML = "";
-  const first = document.createElement("option");
-  first.value = "";
-  first.textContent = placeholder;
-  select.appendChild(first);
-  for (const item of items) {
-    const opt = document.createElement("option");
-    opt.value = String(getValue(item));
-    opt.textContent = getLabel(item);
-    if (getDisabled && getDisabled(item)) opt.disabled = true;
-    select.appendChild(opt);
-  }
-  if ([...select.options].some((o) => o.value === prev && !o.disabled)) {
-    select.value = prev;
-  }
-}function setUsuarioEstado({ codigo = "", valido = false, data = null, message = "", type = "muted" }) {
-  state.usuario = { codigo, valido, data };
-  const info = qs("usuario-info");
-  const detalle = qs("usuario-detalle");
-  info.textContent = message;
-  info.className = `form-text text-${type}`;
-  if (valido && data) {
-    detalle.textContent = `${data.nombre_completo} | ${data.cargo} | ${data.area}`;
-    detalle.className = "form-control bg-light";
-  } else {
-    detalle.textContent = "Sin validar";
-    detalle.className = "form-control bg-light text-muted";
-  }
-}
-
-async function loadCatalogos() {
-  const [catsRes, techRes] = await Promise.all([
-    apiFetch("/api/categorias"),
-    apiFetch("/api/tecnicos")
-  ]);
-  state.categorias = catsRes.data || [];
-  state.tecnicos = techRes.data || [];
-  renderTecnicosSelects();
-  renderCategoriasSelect();
-}
-
-function renderCategoriasSelect() {
-  setSelectOptions(qs("categoria_id"), state.categorias, "Selecciona una categoria...", (c) => c.id, (c) => c.nombres);
-}
-
-function tecnicoLabel(t) {
-  const carga = Number(t.tickets_activos || 0);
-  return `${t.nombre_completo} (${carga}/5 activos)`;
-}
-
-function renderTecnicosSelects() {
-  const tecnicos = [...state.tecnicos].sort((a, b) => {
-    const da = Number(a.tickets_activos || 0) - Number(b.tickets_activos || 0);
-    if (da !== 0) return da;
-    return String(a.nombre_completo).localeCompare(String(b.nombre_completo));
-  });
-  setSelectOptions(
-    qs("tecnico_id"),
-    tecnicos,
-    "Selecciona un tecnico...",
-    (t) => t.id,
-    (t) => tecnicoLabel(t),
-    (t) => Number(t.tickets_activos || 0) >= 5
-  );
-  // filtro (sin deshabilitar)
-  setSelectOptions(qs("f-tecnico"), tecnicos, "Todos los tecnicos", (t) => t.id, (t) => t.nombre_completo);
-  // preseleccionar menor carga disponible
-  const current = qs("tecnico_id").value;
-  const currentOk = tecnicos.some((t) => String(t.id) === current && Number(t.tickets_activos || 0) < 5);
-  if (!currentOk) {
-    const disponible = tecnicos.find((t) => Number(t.tickets_activos || 0) < 5);
-    qs("tecnico_id").value = disponible ? String(disponible.id) : "";
-  }
-}
-
-function renderDashboardCarga() {
-  const box = qs("card-carga-tecnicos");
-  if (!state.tecnicos.length) {
-    box.innerHTML = '<span class="text-muted">Sin tecnicos activos</span>';
-    return;
-  }
-  box.innerHTML = state.tecnicos.map((t) => {
-    const carga = Number(t.tickets_activos || 0);
-    const cls = carga >= 5 ? "danger" : (carga >= 4 ? "warning text-dark" : "success");
-    return `<span class="badge text-bg-${cls}">${esc(t.nombre_completo)}: ${carga}/5</span>`;
-  }).join("");
-}
-
-async function fetchAllTicketsByEstado(estado) {
-  let page = 1;
-  let total = 0;
-  const items = [];
-  while (true) {
-    const res = await apiFetch(`/api/tickets?estado=${encodeURIComponent(estado)}&page=${page}&per_page=50`);
-    const data = res.data || [];
-    const meta = res.meta || { total: 0, page: 1, per_page: 50 };
-    total = Number(meta.total || 0);
-    items.push(...data);
-    if (items.length >= total || data.length === 0) break;
-    page += 1;
-    if (page > 20) break;
-  }
-  return { total, items };
-}
-
-async function loadDashboard() {
-  try {
-    const [abiertos, enCurso, cerrados, tecnicosRes] = await Promise.all([
-      apiFetch("/api/tickets?estado=ABIERTO&per_page=1&page=1"),
-      apiFetch("/api/tickets?estado=EN%20CURSO&per_page=1&page=1"),
-      apiFetch("/api/tickets?estado=CERRADO&per_page=1&page=1"),
-      apiFetch("/api/tecnicos")
-    ]);
-    state.tecnicos = tecnicosRes.data || [];
-    renderTecnicosSelects();
-    renderDashboardCarga();
-
-    qs("card-abiertos").textContent = String(abiertos.meta?.total ?? 0);
-    qs("card-en-curso").textContent = String(enCurso.meta?.total ?? 0);
-    qs("card-cerrados").textContent = String(cerrados.meta?.total ?? 0);
-
-    // vencidos: contar sobre tickets no cerrados
-    const [abiertosAll, enCursoAll] = await Promise.all([
-      fetchAllTicketsByEstado("ABIERTO"),
-      fetchAllTicketsByEstado("EN CURSO")
-    ]);
-    const vencidos = [...abiertosAll.items, ...enCursoAll.items].filter((t) => t.sla === "Vencido").length;
-    qs("card-vencidos").textContent = String(vencidos);
-  } catch (e) {
-    // no bloquear la pantalla por dashboard
-    qs("card-carga-tecnicos").innerHTML = '<span class="text-danger">No se pudo cargar</span>';
-  }
-}async function loadTickets() {
-  const params = new URLSearchParams();
-  params.set("page", String(state.page));
-  params.set("per_page", String(state.perPage));
-  if (state.filters.q) params.set("q", state.filters.q);
-  if (state.filters.estado) params.set("estado", state.filters.estado);
-  if (state.filters.prioridad) params.set("prioridad", state.filters.prioridad);
-  if (state.filters.tecnico) params.set("tecnico", state.filters.tecnico);
-
-  const res = await apiFetch(`/api/tickets?${params.toString()}`);
-  state.tickets = res.data || [];
-  const meta = res.meta || { page: 1, per_page: 10, total: 0 };
-  state.page = Number(meta.page || 1);
-  state.perPage = Number(meta.per_page || 10);
-  state.total = Number(meta.total || 0);
-  renderTickets();
-}
-
-function renderTickets() {
-  const tbody = qs("tickets-tbody");
-  if (!state.tickets.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">Sin tickets</td></tr>';
-  } else {
-    tbody.innerHTML = state.tickets.map((t) => `
-      <tr class="clickable-row" data-numero="${esc(t.numero)}">
-        <td><div class="fw-semibold">${esc(t.numero)}</div><div class="small text-muted">${esc(fmtDate(t.fecha_creacion))}</div></td>
-        <td><div>${esc(t.usuario?.nombre_completo || "")}</div><div class="small text-muted">${esc(t.usuario?.codigo || "")}</div></td>
-        <td>${badgeEstado(t.estado)}</td>
-        <td>${badgePrioridad(t.prioridad)}</td>
-        <td class="small">${esc(t.tecnico?.nombre_completo || "")}</td>
-        <td>${badgeSla(t.sla)}</td>
-        <td class="small">${esc(fmtDate(t.fecha_limite))}</td>
-      </tr>
-    `).join("");
-  }
-
-  const totalPages = Math.max(1, Math.ceil(state.total / state.perPage));
-  qs("tickets-meta").textContent = `${state.total} tickets - pagina ${state.page} de ${totalPages}`;
-  qs("btn-prev").disabled = state.page <= 1;
-  qs("btn-next").disabled = state.page >= totalPages;
-}
-
-async function buscarUsuarioPorCodigo() {
-  const codigo = qs("usuario_codigo").value.trim();
-  if (!codigo) {
-    setUsuarioEstado({ message: "El codigo es obligatorio.", type: "danger" });
-    return false;
-  }
-  if (!/^[A-Za-z0-9_-]+$/.test(codigo)) {
-    setUsuarioEstado({ codigo, message: "Formato de codigo invalido.", type: "danger" });
-    return false;
-  }
-  try {
-    const res = await apiFetch(`/api/usuarios/${encodeURIComponent(codigo)}`);
-    const u = res.data;
-    if (!u.activo) {
-      setUsuarioEstado({ codigo, valido: false, data: u, message: "El usuario existe pero esta inactivo. No puede registrar tickets.", type: "danger" });
-      return false;
-    }
-    setUsuarioEstado({ codigo, valido: true, data: u, message: "Usuario valido.", type: "success" });
-    return true;
-  } catch (e) {
-    setUsuarioEstado({ codigo, message: e.message || "Usuario no encontrado.", type: "danger" });
-    return false;
-  }
-}
-
-function validarFormulario() {
-  const codigo = qs("usuario_codigo").value.trim();
-  const categoria = qs("categoria_id").value;
-  const tecnico = qs("tecnico_id").value;
-  const prioridad = qs("prioridad").value;
-  const descripcion = qs("descripcion").value.trim();
-  const errores = [];
-
-  if (!codigo) errores.push("El codigo de usuario es obligatorio.");
-  if (!state.usuario.valido || state.usuario.codigo !== codigo) errores.push("Debes validar un usuario activo antes de registrar.");
-  if (!categoria) errores.push("Selecciona una categoria.");
-  if (!tecnico) errores.push("Selecciona un tecnico.");
-  else {
-    const t = state.tecnicos.find((x) => String(x.id) === String(tecnico));
-    if (t && Number(t.tickets_activos || 0) >= 5) errores.push("El tecnico seleccionado ya tiene 5 tickets activos.");
-  }
-  if (!prioridad) errores.push("Selecciona una prioridad.");
-  if (descripcion.length < 20 || descripcion.length > 1000) errores.push("La descripcion debe tener entre 20 y 1000 caracteres.");
-
-  qs("form-error").textContent = errores.join(" ");
-  return errores.length === 0;
-}
-
-async function crearTicket(event) {
-  event.preventDefault();
-  const okUser = await buscarUsuarioPorCodigo();
-  if (!okUser) { validarFormulario(); return; }
-  if (!validarFormulario()) return;
-
-  const btn = qs("btn-submit-ticket");
-  btn.disabled = true;
-  try {
-    const payload = {
-      usuario_codigo: qs("usuario_codigo").value.trim(),
-      categoria_id: Number(qs("categoria_id").value),
-      tecnico_id: Number(qs("tecnico_id").value),
-      prioridad: qs("prioridad").value,
-      descripcion: qs("descripcion").value.trim()
-    };
-    const res = await apiFetch("/api/tickets", { method: "POST", body: JSON.stringify(payload) });
-    showAlert("success", `Ticket creado: ${res.data.numero}`);
-    bootstrap.Modal.getInstance(qs("modalCrear"))?.hide();
-    resetForm();
-    state.page = 1;
-    await refreshAll();
-    await verDetalle(res.data.numero);
-  } catch (e) {
-    qs("form-error").textContent = e.message;
-    showAlert("danger", e.message);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function resetForm() {
-  qs("ticket-form").reset();
-  qs("form-error").textContent = "";
-  qs("desc-count").textContent = "0/1000";
-  setUsuarioEstado({ message: "Escribe el codigo y sal del campo para validar.", type: "muted" });
-  renderTecnicosSelects();
-}async function verDetalle(numero) {
-  try {
-    const res = await apiFetch(`/api/tickets/${encodeURIComponent(numero)}`);
-    renderDetalle(res.data);
-    const modal = bootstrap.Modal.getOrCreateInstance(qs("modalDetalle"));
-    modal.show();
-  } catch (e) {
-    showAlert("danger", e.message);
-  }
-}
-
-function renderHistorial(historial) {
-  if (!historial || historial.length === 0) {
-    return '<p class="text-muted mb-0">Sin eventos registrados.</p>';
-  }
-  return `<div class="historial-list">${historial.map((h) => {
-    let detalle = "";
-    if (h.tipo_evento === "CREACION") {
-      detalle = `Ticket creado en estado <strong>${esc(h.estado_nuevo || "")}</strong>`;
-      if (h.tecnico_nuevo) detalle += ` y asignado a <strong>${esc(h.tecnico_nuevo.nombre_completo || "")}</strong>`;
-    } else if (h.tipo_evento === "CAMBIO_ESTADO") {
-      detalle = `Cambio de estado: <strong>${esc(h.estado_anterior || "-")}</strong> &rarr; <strong>${esc(h.estado_nuevo || "-")}</strong>`;
-    } else if (h.tipo_evento === "REASIGNACION") {
-      const ant = h.tecnico_anterior ? h.tecnico_anterior.nombre_completo : "-";
-      const nue = h.tecnico_nuevo ? h.tecnico_nuevo.nombre_completo : "-";
-      detalle = `Reasignacion: <strong>${esc(ant)}</strong> &rarr; <strong>${esc(nue)}</strong>`;
-    } else {
-      detalle = esc(h.tipo_evento);
-    }
-    const obs = h.observacion ? `<div class="small mt-1"><span class="text-muted">Observacion/solucion:</span> ${esc(h.observacion)}</div>` : "";
-    return `
-      <div class="historial-item">
-        <div class="small text-muted">${esc(fmtDate(h.fecha_evento))}</div>
-        <div>${detalle}</div>
-        ${obs}
-      </div>`;
-  }).join("")}</div>`;
-}
-
-function renderDetalle(t) {
-  state.selectedNumero = t.numero;
-  qs("detalle-numero").textContent = t.numero;
-  qs("detalle-subtitulo").textContent = `Creado: ${fmtDate(t.fecha_creacion)} | Limite SLA: ${fmtDate(t.fecha_limite)}`;
-
-  const puedeCambiarEstado = t.estado !== "CERRADO";
-  const puedeReasignar = t.estado !== "CERRADO";
-  const siguienteEstados = t.estado === "ABIERTO" ? ["EN CURSO"] : (t.estado === "EN CURSO" ? ["CERRADO"] : []);
-  const opcionesEstado = siguienteEstados.map((e) => `<option value="${e}">${e}</option>`).join("");
-
-  const tecnicosDisponibles = state.tecnicos.filter((tec) => Number(tec.id) !== Number(t.tecnico.id));
-  const opcionesTecnico = tecnicosDisponibles.map((tec) => {
-    const carga = Number(tec.tickets_activos || 0);
-    const disabled = carga >= 5 ? " disabled" : "";
-    return `<option value="${tec.id}"${disabled}>${esc(tec.nombre_completo)} (${carga}/5 activos)${carga >= 5 ? " - Tope" : ""}</option>`;
-  }).join("");
-
-  qs("detalle-panel").innerHTML = `
-    <div class="row g-4">
-      <div class="col-lg-7">
-        <div class="d-flex flex-wrap gap-2 mb-3">
-          ${badgeEstado(t.estado)}
-          ${badgePrioridad(t.prioridad)}
-          ${badgeSla(t.sla)}
-        </div>
-
-        <div class="row g-2 mb-3 small">
-          <div class="col-md-6"><div class="text-muted">Solicitante</div><div class="fw-semibold">${esc(t.usuario.nombre_completo)}</div><div>${esc(t.usuario.codigo)} | ${esc(t.usuario.cargo)} | ${esc(t.usuario.area)}</div></div>
-          <div class="col-md-3"><div class="text-muted">Categoria</div><div class="fw-semibold">${esc(t.categoria.nombre)}</div></div>
-          <div class="col-md-3"><div class="text-muted">Tecnico</div><div class="fw-semibold">${esc(t.tecnico.nombre_completo)}</div><div>${esc(t.tecnico.especialidad || "-")}</div></div>
-          <div class="col-md-4"><div class="text-muted">Fecha creacion</div><div>${esc(fmtDate(t.fecha_creacion))}</div></div>
-          <div class="col-md-4"><div class="text-muted">Fecha limite SLA</div><div>${esc(fmtDate(t.fecha_limite))}</div></div>
-          <div class="col-md-4"><div class="text-muted">Fecha cierre</div><div>${esc(fmtDate(t.fecha_cierre))}</div></div>
-        </div>
-
-        <div class="mb-3">
-          <div class="fw-semibold mb-1">Descripcion</div>
-          <pre class="bg-light border rounded p-3 small">${esc(t.descripcion)}</pre>
-        </div>
-        ${t.solucion ? `<div class="mb-3"><div class="fw-semibold mb-1">Solucion</div><pre class="bg-light border rounded p-3 small">${esc(t.solucion)}</pre></div>` : ""}
-
-        <div class="border rounded p-3 mb-3">
-          <div class="fw-semibold mb-2">Cambiar estado</div>
-          ${puedeCambiarEstado ? `
-            <form id="form-estado">
-              <div class="row g-2">
-                <div class="col-md-4">
-                  <label class="form-label form-label-sm" for="estado-nuevo">Nuevo estado</label>
-                  <select class="form-select form-select-sm" id="estado-nuevo" required>
-                    <option value="">Selecciona...</option>
-                    ${opcionesEstado}
-                  </select>
-                </div>
-                <div class="col-md-8">
-                  <label class="form-label form-label-sm" for="estado-observacion">Observacion / solucion <span id="obs-required" class="text-danger d-none">*</span></label>
-                  <textarea class="form-control form-control-sm" id="estado-observacion" rows="3" maxlength="1000" placeholder="Describe la accion o la solucion"></textarea>
-                </div>
-                <div class="col-12">
-                  <button class="btn btn-sm btn-primary" type="submit">Actualizar estado</button>
-                  <span class="small text-muted ms-2">Flujo permitido: ABIERTO &rarr; EN CURSO &rarr; CERRADO</span>
-                </div>
-              </div>
-            </form>` : `<div class="text-muted small">El ticket esta cerrado. No se permiten mas cambios de estado.</div>`}
-        </div>
-
-        <div class="border rounded p-3">
-          <div class="fw-semibold mb-2">Reasignar tecnico</div>
-          ${puedeReasignar ? `
-            <form id="form-reasignar">
-              <div class="row g-2">
-                <div class="col-md-6">
-                  <label class="form-label form-label-sm" for="tecnico-nuevo">Nuevo tecnico</label>
-                  <select class="form-select form-select-sm" id="tecnico-nuevo" required>
-                    <option value="">Selecciona...</option>
-                    ${opcionesTecnico}
-                  </select>
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label form-label-sm" for="tecnico-observacion">Observacion (opcional)</label>
-                  <input class="form-control form-control-sm" id="tecnico-observacion" maxlength="1000" placeholder="Motivo de reasignacion">
-                </div>
-                <div class="col-12">
-                  <button class="btn btn-sm btn-outline-primary" type="submit">Reasignar</button>
-                </div>
-              </div>
-            </form>` : `<div class="text-muted small">El ticket esta cerrado. No se puede reasignar.</div>`}
-        </div>
-      </div>
-
-      <div class="col-lg-5">
-        <div class="fw-semibold mb-3">Historial</div>
-        ${renderHistorial(t.historial)}
-      </div>
-    </div>
-  `;
-
-  const formEstado = qs("form-estado");
-  if (formEstado) {
-    const selectEstado = qs("estado-nuevo");
-    const obs = qs("estado-observacion");
-    const obsReq = qs("obs-required");
-    const syncReq = () => {
-      const cierre = selectEstado.value === "CERRADO";
-      obs.required = cierre;
-      obsReq.classList.toggle("d-none", !cierre);
-      obs.placeholder = cierre ? "Obligatoria: describe la solucion aplicada" : "Describe la accion o la solucion";
-    };
-    selectEstado.addEventListener("change", syncReq);
-    syncReq();
-    formEstado.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      await cambiarEstado(t.numero);
-    });
-  }
-
-  const formReasignar = qs("form-reasignar");
-  if (formReasignar) {
-    formReasignar.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      await reasignarTecnico(t.numero);
-    });
-  }
-}async function cambiarEstado(numero) {
-  const estado = qs("estado-nuevo").value;
-  const observacion = qs("estado-observacion").value.trim();
-  if (!estado) {
-    showAlert("warning", "Selecciona el nuevo estado.");
-    return;
-  }
-  if (estado === "CERRADO" && !observacion) {
-    showAlert("warning", "La observacion/solucion es obligatoria para cerrar el ticket.");
-    qs("estado-observacion").focus();
-    return;
-  }
-  try {
-    await apiFetch(`/api/tickets/${encodeURIComponent(numero)}/estado`, {
-      method: "PATCH",
-      body: JSON.stringify({ estado, observacion })
-    });
-    showAlert("success", "Estado actualizado.");
-    await refreshAll();
-    await verDetalle(numero);
-  } catch (e) {
-    showAlert("danger", e.message);
-  }
-}
-
-async function reasignarTecnico(numero) {
-  const tecnicoId = Number(qs("tecnico-nuevo").value);
-  const observacion = qs("tecnico-observacion").value.trim();
-  if (!tecnicoId) {
-    showAlert("warning", "Selecciona un tecnico.");
-    return;
-  }
-  try {
-    await apiFetch(`/api/tickets/${encodeURIComponent(numero)}/tecnico`, {
-      method: "PATCH",
-      body: JSON.stringify({ tecnico_id: tecnicoId, observacion })
-    });
-    showAlert("success", "Tecnico reasignado.");
-    await refreshAll();
-    await verDetalle(numero);
-  } catch (e) {
-    showAlert("danger", e.message);
-  }
-}
-
-async function refreshAll() {
-  await Promise.all([loadDashboard(), loadTickets()]);
-}
-
-function bindEvents() {
-  qs("btn-refrescar").addEventListener("click", async () => {
-    try { await refreshAll(); showAlert("success", "Datos actualizados."); } catch (e) { showAlert("danger", e.message); }
-  });
-
-  qs("filtros-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    state.filters.q = qs("f-q").value.trim();
-    state.filters.estado = qs("f-estado").value;
-    state.filters.prioridad = qs("f-prioridad").value;
-    state.filters.tecnico = qs("f-tecnico").value;
-    state.page = 1;
-    try { await loadTickets(); } catch (err) { showAlert("danger", err.message); }
-  });
-
-  qs("btn-prev").addEventListener("click", async () => {
-    if (state.page <= 1) return;
-    state.page -= 1;
-    try { await loadTickets(); } catch (e) { showAlert("danger", e.message); }
-  });
-
-  qs("btn-next").addEventListener("click", async () => {
-    const totalPages = Math.max(1, Math.ceil(state.total / state.perPage));
-    if (state.page >= totalPages) return;
-    state.page += 1;
-    try { await loadTickets(); } catch (e) { showAlert("danger", e.message); }
-  });
-
-  qs("tickets-tbody").addEventListener("click", async (e) => {
-    const row = e.target.closest("tr[data-numero]");
-    if (!row) return;
-    await verDetalle(row.getAttribute("data-numero"));
-  });
-
-  // Registro
-  const codigoInput = qs("usuario_codigo");
-  codigoInput.addEventListener("blur", () => { if (codigoInput.value.trim()) buscarUsuarioPorCodigo(); });
-  codigoInput.addEventListener("input", () => {
-    if (state.usuario.codigo && codigoInput.value.trim() !== state.usuario.codigo) {
-      setUsuarioEstado({ message: "Codigo modificado. Debes validarlo nuevamente.", type: "warning" });
-    }
-  });
-
-  qs("descripcion").addEventListener("input", () => {
-    const len = qs("descripcion").value.length;
-    qs("desc-count").textContent = `${len}/1000`;
-  });
-
-  qs("ticket-form").addEventListener("submit", crearTicket);
-  qs("btn-reset-form").addEventListener("click", resetForm);
-
-  qs("modalCrear").addEventListener("show.bs.modal", async () => {
-    try {
-      await loadCatalogos();
-      renderTecnicosSelects();
-      if (!state.usuario.valido) setUsuarioEstado({ message: "Escribe el codigo y sal del campo para validar.", type: "muted" });
-    } catch (e) {
-      showAlert("danger", e.message);
-    }
-  });
-}
-
-async function init() {
-  bindEvents();
-  setUsuarioEstado({ message: "Escribe el codigo y sal del campo para validar.", type: "muted" });
-  try {
-    await loadCatalogos();
-    await refreshAll();
-  } catch (e) {
-    showAlert("danger", e.message);
-    qs("tickets-tbody").innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">No se pudieron cargar los datos.</td></tr>';
-  }
-}
-
-document.addEventListener("DOMContentLoaded", init);
