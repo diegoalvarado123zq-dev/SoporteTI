@@ -4,18 +4,17 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
-use App\Controllers\ApiResponder;
-
 final class ApiKeyMiddleware
 {
-    public static function assert(string $expectedApiKey): void
-    {
-        $headers = function_exists('getallheaders') ? getallheaders() : [];
-        $normalized = array_change_key_case($headers, CASE_LOWER);
-        $apiKey = $normalized['x-api-key'] ?? ($_SERVER['HTTP_X_API_KEY'] ?? '');
+    public function __construct(private readonly string $apiKey) {}
 
-        if (!hash_equals($expectedApiKey, (string) $apiKey)) {
-            ApiResponder::error(401, 'UNAUTHORIZED', 'API Key faltante o invalida.');
+    public function verificar(): bool
+    {
+        $clave = $_SERVER['HTTP_X_API_KEY'] ?? '';
+        if (!is_string($clave) || $clave === '') {
+            return false;
         }
+
+        return hash_equals($this->apiKey, $clave);
     }
 }
