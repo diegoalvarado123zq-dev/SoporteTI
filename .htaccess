@@ -1,0 +1,28 @@
+# =============================================================
+# Soporte TI - configuracion Apache (XAMPP)
+# Entrada: /prueba_tickets/  ->  public/index.php
+# Se sirve el front controller sin exponer el directorio public/.
+# =============================================================
+
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Si la peticion es un archivo o carpeta real, no la reescribimos
+    # (css, js, docs, api, imagenes, etc. se sirven directamente).
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+
+    # Todo lo demas se resolvia en el index de la raiz.
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Evitar listado de directorios
+Options -Indexes
+
+# Cabeceras basicas de seguridad
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+</IfModule>

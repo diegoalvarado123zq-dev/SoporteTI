@@ -8,7 +8,18 @@ if (is_file($configFile)) {
     $config = require $configFile;
     $apiKey = (string) ($config['api_key'] ?? '');
 }
+
+// Base URL automatica: funciona tanto en /prueba_tickets/ como en /prueba_tickets/public/.
+$scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
+$basePath = str_replace('/public/index.php', '', $scriptName);
+$basePath = str_replace('/index.php', '', $basePath);
+if ($basePath === '') {
+    $basePath = '';
+}
+$assetBase = rtrim($basePath, '/');
 ?>
+
+<!-- base: <?= htmlspecialchars($assetBase, ENT_QUOTES) ?> -->
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -20,9 +31,12 @@ if (is_file($configFile)) {
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="css/app.css" rel="stylesheet">
+    <link href="<?= htmlspecialchars($assetBase, ENT_QUOTES) ?>/public/css/app.css" rel="stylesheet">
     <script>
-        window.APP_CONFIG = { apiKey: <?= json_encode($apiKey, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?> };
+        window.APP_CONFIG = {
+            apiKey: <?= json_encode($apiKey, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            apiBase: <?= json_encode($assetBase . '/public/api/index.php', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+        };
     </script>
 </head>
 <body>
@@ -59,7 +73,7 @@ if (is_file($configFile)) {
             </a>
 
             <div class="nav-section mt-4">SISTEMA</div>
-            <a href="docs/api_collection.http" target="_blank" class="nav-link">
+            <a href="<?= htmlspecialchars($assetBase, ENT_QUOTES) ?>/docs/api_collection.http" target="_blank" class="nav-link">
                 <i class="bi bi-braces"></i><span>API Reference</span>
             </a>
             <a href="#" class="nav-link" data-view="acerca">
@@ -314,6 +328,6 @@ if (is_file($configFile)) {
 <div class="toast-stack" id="toastStack"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="js/app.js"></script>
+<script src="<?= htmlspecialchars($assetBase, ENT_QUOTES) ?>/public/js/app.js"></script>
 </body>
 </html>

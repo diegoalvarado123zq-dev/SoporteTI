@@ -46,9 +46,19 @@ propia mediante Fetch API; no hay consultas SQL en las vistas.
    & 'C:\xampp\php\php.exe' -S 127.0.0.1:8099 -t public
    ```
 
-5. Abrir `http://127.0.0.1:8099/index.php`. La clave configurada se inyecta
-   de forma segura en `window.APP_CONFIG.apiKey` y se envía como `X-API-Key`
-   en cada petición.
+5. Abrir la aplicación con Apache/XAMPP:
+
+   ```
+   http://localhost/prueba_tickets/
+   ```
+
+   El `.htaccess` de la raíz dirige al front controller `public/index.php`.
+   También funciona con el servidor embebido:
+   `http://127.0.0.1:8099/index.php`.
+
+   La clave configurada se inyecta de forma segura en
+   `window.APP_CONFIG.apiKey` y se envía como `X-API-Key` en cada petición.
+   Las rutas CSS/JS/API se calculan automáticamente según la URL base.
 
 ## Estructura del proyecto
 

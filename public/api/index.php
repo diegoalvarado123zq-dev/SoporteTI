@@ -53,14 +53,21 @@ try {
     $auth = new ApiKeyMiddleware((string) $config['api_key']);
 
     $metodo = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
-    $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-    $ruta = substr($uri, strlen('/api/'));
-    if (!str_starts_with($uri, '/api/')) {
-        ApiResponder::error(404, 'RUTA_NO_ENCONTRADA', 'La ruta solicitada no existe.');
-        return;
+
+    // Soportar dos formas de invocacion:
+    //   /api/tickets  (servidor embebido, reescritura) -> PATH_INFO = /tickets
+    //   /prueba_tickets/public/api/index.php/tickets   (Apache/XAMPP) -> PATH_INFO = /tickets
+    $pathInfo = $_SERVER['PATH_INFO'] ?? '';
+    if ($pathInfo === '') {
+        $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        if (str_contains($uri, '/api/')) {
+            $pathInfo = substr($uri, strpos($uri, '/api/') + 4);
+        } else {
+            $pathInfo = '/';
+        }
     }
 
-    (new ApiRouter($ticketService, $sla, $usuarioService, $auth))->despachar($metodo, $ruta);
+    (new ApiRouter($ticketService, $sla, $usuarioService, $auth))->despachar($metodo, $pathInfo);
 } catch (\Throwable) {
     ApiResponder::error(500, 'ERROR_INTERNO', 'Ocurrio un error inesperado.');
 }
