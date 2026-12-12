@@ -73,6 +73,7 @@ config/
   config.php               Configuración real (ignorado por Git)
 database/
   schema.sql               Esquema completo + datos semilla (reproducible)
+  ajuste_datos_demo.sql    Ajuste seguro para una base ya creada (cupos y limpieza)
 docs/
   analisis-inicial.md      Resultado de la inspección del entorno y la BD
   api_collection.http      Todas las peticiones de la API, incluidos errores
@@ -133,14 +134,19 @@ $estado = @{ estado = 'EN CURSO'; observacion = 'Diagnóstico iniciado' } | Conv
 Invoke-RestMethod -Method Patch 'http://127.0.0.1:8099/api/tickets/TK-2026-000004/estado' -Headers $h -Body $estado -ContentType 'application/json'
 ```
 
-Respuesta de lista:
+Respuesta de lista (campos reales de la API):
 
 ```json
 {
-  "data": [{ "numero": "TK-2026-000042", "usuario": "...", "categoria": "Red",
-    "prioridad": "Alta", "tecnico": "...", "estado": "EN CURSO",
-    "creado": "2026-10-16T09:30:00-05:00", "vence": "2026-10-16T13:30:00-05:00" }],
-  "meta": { "page": 1, "per_page": 10, "total": 37 }
+  "data": [{
+    "id": 42, "numero": "TK-2026-000042", "usuario": "Ana Gomez",
+    "categoria": "Red", "prioridad": "Alta", "tecnico": "Juan Perez",
+    "estado": "EN CURSO", "fecha_creacion": "2026-12-12 09:30:00",
+    "fecha_limite": "2026-12-12 13:30:00", "fecha_cierre": null,
+    "sla": { "indicador": "EN PLAZO", "vencido": false, "por_vencer": false,
+             "horas_restantes": 3.5 }
+  }],
+  "meta": { "page": 1, "per_page": 10, "total": 28 }
 }
 ```
 
@@ -183,7 +189,9 @@ La colección completa, incluidos casos de error (401, 404, 409, 422), está en
 
 Ramas utilizadas: `chore/inspeccion-inicial`, `feature/esquema-bd`,
 `feature/nucleo-backend`, `feature/api-rest`, `feature/frontend-spa-v2` y
-`docs/readme-ia`.
+`docs/readme-ia` (primera etapa); `fix/busqueda-tickets`,
+`fix/consecutivo-anual`, `feat/api-segura-y-rutas`, `feat/tema-verde` y
+`chore/datos-semilla` (correcciones de la auditoría).
 
 ## Uso de IA
 
