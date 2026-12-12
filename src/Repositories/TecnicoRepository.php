@@ -40,6 +40,25 @@ final class TecnicoRepository
         return $row === false ? null : $row;
     }
 
+    /**
+     * Tecnico activo bloqueado con FOR UPDATE.
+     * Debe llamarse dentro de una transaccion: serializa las asignaciones
+     * concurrentes al mismo tecnico y protege el tope de carga.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findActivoByIdForUpdate(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, codigo, nombres, apellidos, especialidad
+               FROM tecnicos WHERE id = :id AND activo = 1 LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute(['id' => $id]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $row;
+    }
+
     /** Carga de tickets abiertos/en curso de un tecnico. */
     public function cargaActiva(int $id): int
     {

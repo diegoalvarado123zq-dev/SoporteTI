@@ -250,10 +250,27 @@ final class TicketRepository
         }
     }
 
-    public function reasignar(int $id, int $tecnicoId, int $anteriorId, string $observacion): void
+    public function reasignar(int $id, int $tecnicoId, int $anteriorId, string $observacion, int $maxActivos = 0): void
     {
         $this->pdo->beginTransaction();
         try {
+            if ($maxActivos > 0) {
+                // Bloquea la fila del tecnico destino y revalida el tope dentro
+                // de la transaccion: dos reasignaciones simultaneas no pueden
+                // superar el limite. El servicio traduce el retorno a 409.
+                $stmt = $this->pdo->prepare('SELECT id FROM tecnicos WHERE id = :id AND activo = 1 FOR UPDATE');
+                $stmt->execute(['id' => $tecnicoId]);
+                if ($stmt->fetchColumn() === false) {
+                    $this->pdo->rollBack();
+                    throw new \RuntimeException('TECNICO_NO_ACTIVO');
+                }
+                $cnt = $this->pdo->prepare("SELECT COUNT(*) FROM tickets WHERE tecnico_id = :id AND estado <> 'CERRADO'");
+                $cnt->execute(['id' => $tecnicoId]);
+                if ((int) $cnt->fetchColumn() >= $maxActivos) {
+                    $this->pdo->rollBack();
+                    throw new \RuntimeException('TOPE_CARGA');
+                }
+            }
             $this->pdo->prepare('UPDATE tickets SET tecnico_id = :tid WHERE id = :id')
                 ->execute(['tid' => $tecnicoId, 'id' => $id]);
             $this->pdo->prepare(

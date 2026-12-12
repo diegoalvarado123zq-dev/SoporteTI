@@ -3,30 +3,31 @@
 **Documento de referencia:** "Prueba Técnica – Practicante de Desarrollo SW"
 **Proyecto:** Sistema de Gestión de Tickets de Soporte TI (`C:\xampp\htdocs\prueba_tickets`)
 **Primera auditoría:** 2026-12-12 (78/100)
-**Segunda auditoría:** 2026-12-12, después de corregir los cinco bloqueos
+**Segunda auditoría:** 2026-12-12, después de corregir los cinco bloqueos  
+**Tercera ronda:** 2026-12-12, concurrencia del tope, JSON/filtros, modal de cierre e historial de Git
 **Entorno de prueba:** Apache/XAMPP (`http://localhost/prueba_tickets/`) y servidor embebido de PHP 8.2 (`http://127.0.0.1:8099`), base `tickets` en MariaDB.
 
 ---
 
 ## A. CALIFICACIÓN GENERAL
 
-| Criterio | Puntaje máximo | Primera auditoría | Ahora |
-|---|---:|---:|---:|
-| Funcionalidad | 25 | 21 | 24 |
-| API REST | 20 | 15 | 19 |
-| Reglas de negocio | 15 | 12 | 14 |
-| Base de datos | 10 | 9 | 10 |
-| Calidad y seguridad | 15 | 10 | 13 |
-| Git | 10 | 7 | 9 |
-| Documentación | 5 | 4 | 5 |
-| **TOTAL** | **100** | **78** | **94** |
+| Criterio | Puntaje máximo | Primera auditoría | Segunda auditoría | Ahora |
+|---|---:|---:|---:|---:|
+| Funcionalidad | 25 | 21 | 24 | 25 |
+| API REST | 20 | 15 | 19 | 20 |
+| Reglas de negocio | 15 | 12 | 14 | 15 |
+| Base de datos | 10 | 9 | 10 | 10 |
+| Calidad y seguridad | 15 | 10 | 13 | 14 |
+| Git | 10 | 7 | 9 | 9 |
+| Documentación | 5 | 4 | 5 | 5 |
+| **TOTAL** | **100** | **78** | **94** | **98** |
 
-Los cuatro puntos que se descontaron en la revisión final:
+Descuentos restantes (−2):
 
-1. El proxy de la SPA no es autenticación de usuarios: cualquier visitante obtiene sesión (alcance fuera de la prueba).
-2. El tope de 5 tickets se valida antes de la transacción; en la prueba con tres envíos simultáneos respondió bien, pero el código no bloquea la carrera en todos los casos.
-3. El historial de Git conserva la clave antigua en commits anteriores (ya rotada y sin acceso; procedimiento documentado).
-4. Los filtros no validan su valor (`?estado=HACKEADO` devuelve 200 vacío) y un JSON mal formado devuelve 422 en vez de 400.
+1. El proxy de la SPA no es autenticación de usuarios: cualquier visitante obtiene sesión (alcance fuera de la prueba). −1 en Calidad y seguridad.
+2. El historial de Git conserva la clave antigua en 3 commits (ya rotada y sin acceso). El bundle quedó verificado y el procedimiento, documentado; ejecutar la purga reescribiría la evidencia y no hay remoto. −1 en Git.
+
+Los cuatro pendientes menores de la revisión anterior (bloqueo del tope, 400 en JSON roto, validación de filtros y `window.prompt`) están corregidos en la sección I.
 
 ---
 
@@ -225,12 +226,11 @@ Los cuatro puntos que se descontaron en la revisión final:
 
 | Requisito | Qué funciona | Qué falta |
 |---|---|---|
-| Tope de carga concurrente | Rechaza el exceso en la prueba real | La comprobación ocurre fuera de la transacción; conviene un bloqueo al contar |
-| Validación de filtros | Filtran y usan sentencias preparadas | Valores inválidos devuelven 200 vacío en vez de 422 |
-| JSON mal formado | Responde JSON uniforme | Código 422 en vez de 400 |
 | SLA | Límites, indicadores y vencidos | Un ticket cerrado no mide si cumplió el plazo |
-| Cierre de ticket | Solución obligatoria e historial | Sigue usando `window.prompt` |
-| Historial de Git | Ramas, merges y commits claros | La clave antigua sigue en commits viejos (rotada) |
+| Historial de Git | Ramas, merges y commits claros; bundle verificado | La clave antigua sigue en commits viejos (rotada; purga documentada, no ejecutada) |
+| Autenticación de la SPA | Token de sesión + mismo origen | No es login de usuarios (fuera del alcance de la prueba) |
+
+Corregidos en la tercera ronda (sección I): bloqueo del tope dentro de la transacción, JSON roto → 400, validación de filtros → 422 y modal de cierre sin `window.prompt`.
 
 ---
 
@@ -249,29 +249,88 @@ Los cuatro puntos que se descontaron en la revisión final:
 
 ## G. RECOMENDACIONES
 
-1. Cambiar `window.prompt` por un modal de cierre con textarea y validación visual.
-2. Bloquear el técnico (`SELECT ... FOR UPDATE`) al contar su carga, o contar dentro de la transacción de creación.
-3. Validar `estado` y `prioridad` de los filtros y responder `400` con JSON roto.
-4. Añadir `maxlength="1000"` al textarea de descripción.
+1. ~~Cambiar `window.prompt` por un modal de cierre~~ Hecho en la tercera ronda.
+2. ~~Bloquear el técnico (`SELECT ... FOR UPDATE`) al contar su carga~~ Hecho en la tercera ronda.
+3. ~~Validar `estado` y `prioridad` y responder `400` con JSON roto~~ Hecho en la tercera ronda.
+4. Añadir `maxlength="1000"` al textarea de descripción. (El modal de cierre ya lo trae; falta en el de registro, que valida longitud en cliente y servidor.)
 5. Evaluar el cumplimiento del SLA al cerrar (cerrado a tiempo / cerrado tarde).
-6. Si se publica en un remoto, ejecutar el procedimiento de `docs/seguridad-api.md` para purgar la clave antigua del historial.
+6. Si se publica en un remoto, ejecutar el procedimiento de `docs/seguridad-api.md` para purgar la clave antigua del historial (bundle ya verificado).
 7. Para producción: login de usuarios y permisos por rol; el proxy actual no autentica personas.
 
 ---
 
 ## H. VEREDICTO FINAL
 
-**Necesita correcciones menores. No está listo para entrega con los cinco bloqueos anteriores; esos cinco están resueltos y verificados.**
+**Listo para entregar. Calificación final: 98/100.** No quedan errores críticos abiertos.
 
 - La aplicación arranca, registra, cambia de estado, cierra, filtra y pagina con datos reales en Apache y en el servidor embebido.
 - La clave no está en el navegador ni en los archivos versionados, y la anterior ya no da acceso.
-- Las rutas REST funcionan en las URL previstas y devuelven JSON.
-- El consecutivo anual se crea solo y aguanta registros simultáneos en la prueba.
+- Las rutas REST funcionan en las URL previstas y devuelven JSON con el código correcto por tipo de error (400/404/409/422).
+- El consecutivo anual se crea solo y el tope de 5 se garantiza con bloqueo dentro de la transacción, probado con dos envíos simultáneos y un solo cupo libre.
 - `main` reproduce la aplicación; el árbol está limpio.
 - La semilla deja 3/4/4 de carga y permite demostrar el registro varias veces.
 
-Quedan pendientes menores: validación de filtros, código 400, modal de cierre y bloqueo del tope bajo concurrencia. Ninguno impide la entrega; conviene corregirlos si hay tiempo.
+Salvedades honestas (no bloquean la entrega): el cierre completo desde el modal se verificó por API y en UI solo abrir/validar/cancelar; la purga del historial quedó preparada con bundle verificado, sin ejecutar; el proxy de la SPA no sustituye un login de usuarios.
 
 ---
 
 *Anexo con las pruebas de la primera auditoría: se mantiene en el historial de Git. Este informe solo afirma lo que se ejecutó en el entorno local.*
+
+---
+
+## I. TERCERA RONDA — CORRECCIONES Y PRUEBAS
+
+### 1. Concurrencia y límite de técnicos
+
+**Problema.** El tope de 5 se comprobaba antes de abrir la transacción; dos peticiones simultáneas con un cupo libre podían tomarlo a la vez.
+
+**Solución.** En la creación, la comprobación se movió dentro de la transacción: primero se bloquea la fila del técnico (`SELECT ... FOR UPDATE`) y luego se cuenta su carga; si llegó al tope se revierte con 422 `TOPE_CARGA`. En la reasignación, el repositorio bloquea al técnico destino y revalida el tope dentro de su transacción (409 al servicio). El bloqueo serializa las asignaciones al mismo técnico; técnicos distintos no se bloquean entre sí.
+
+**Prueba.** Laura con 4/5 (un cupo): dos `POST /tickets` simultáneos → **201 + 422**; carga final 5. El ticket de prueba se eliminó y el consecutivo volvió a 30 (28 tickets, 3/4/4).
+
+### 2. Validación de JSON
+
+**Solución.** El router distingue: cuerpo vacío → `[]` (la validación de campos responde 422); JSON malformado o no-objeto → **400** `JSON_INVALIDO`; JSON válido con campos incorrectos → **422** del servicio. 404 y 409 ya existían y se reverificaron.
+
+**Resultados.** Malformado → 400; vacío y campos mal → 422; inexistente → 404; transición inválida → 409.
+
+### 3. Validación de filtros
+
+**Solución.** Una validación corre antes del repositorio: catálogos de estado/prioridad, `tecnico` entero positivo, `page` entero, `per_page` 1–50, `q` máximo 100, parámetros desconocidos rechazados y fechas con formato `Y-m-d` válido (se reportan como no soportadas porque el repositorio no filtra por fecha). Todo error → **422** sin tocar SQL.
+
+**Resultados.** Los diez casos inválidos probados devolvieron 422 con el campo en `fields`; ningún error SQL llegó al cliente.
+
+### 4. Cierre de tickets sin `window.prompt`
+
+**Solución.** Nuevo modal Bootstrap con la misma estética del sistema, textarea con `maxlength="1000"`, *Cancelar* y *Confirmar cierre*. La interfaz valida mínimo 5 caracteres con hint y toast; con texto válido hace el `PATCH` por AJAX, cierra los modales, muestra toast y recarga resumen, listado y técnicos. Las reglas del servicio no cambiaron.
+
+**Prueba (Chromium headless).** El modal abre, el texto vacío muestra «La solución es obligatoria (mínimo 5 caracteres)», cancelar lo cierra, sin errores de página. El cierre con solución se verificó por API en ticket temporal (200, `CERRADO`, solución guardada, 3 eventos de historial); el ticket se eliminó después.
+
+### 5. Seguridad del historial Git
+
+**Estado.** 3 commits (`65659d3`, `fb32d08`, `f53595f`) tocaron `README.md`, `docs/api_collection.http` y `docs/postman_collection.json` con la clave antigua, ya rotada (401 reverificado).
+
+**Acción segura.** Se creó el bundle `backups/repo-prehistoria-2026-12-12.bundle` y `git bundle verify` dio OK («records a complete history», 23 referencias). `backups/` se añadió a `.gitignore`. `docs/seguridad-api.md` documenta archivos y commits afectados, consecuencias de reescribir y el procedimiento completo en un clon separado. **No se ejecutó ninguna reescritura** sobre el repo real.
+
+### 6. Pruebas finales de esta ronda
+
+| # | Prueba | Resultado |
+|---|---|---|
+| 35 | Concurrencia Laura 4/5, 2 POST simultáneos | 201 + 422 `TOPE_CARGA`; carga 5 |
+| 36 | JSON malformado | 400 `JSON_INVALIDO` |
+| 37 | JSON válido, campos incorrectos | 422 `VALIDACION` |
+| 38 | Filtros inválidos (estado, prioridad, tecnico, page, per_page 0/999, extra, fecha mala, fecha no soportada, q largo) | 422 en los diez casos |
+| 39 | Sin clave / clave antigua / con clave | 401 / 401 / 200 |
+| 40 | Crear ticket temporal, EN CURSO, cerrar sin solución, cerrar con solución | 201 / 200 / 422 / 200 `CERRADO`, historial de 3 eventos |
+| 41 | Modal de cierre en UI: abre, valida vacío, cancela | OK, sin errores de página |
+| 42 | HTML sin clave; responsive 390 px (el menú abre) | OK / OK |
+| 43 | `php -l` y `node --check` en archivos modificados | Sin errores |
+| 44 | Bundle de respaldo | `git bundle verify` OK, 23 referencias |
+
+La base quedó restaurada tras cada prueba: 28 tickets (8/3/17), cargas 3/4/4, consecutivo 30.
+
+**No verificado:** el cierre completo desde el modal con texto válido (se probó por API, no en navegador, para no cerrar un ticket real de la semilla); la purga del historial con filter-repo (preparada, no ejecutada); comportamiento en otro sistema operativo o servidor remoto.
+
+### 7. Entrega
+
+Se creó `INFORME_FINAL.md`. Todo el trabajo de esta ronda va en la rama `fix/concurrencia-y-validacion` y se integra a `main` con merge `--no-ff`, sin force push ni reescritura.

@@ -36,34 +36,97 @@
 
 ## Clave anterior en el historial de Git
 
-La clave `<tu-clave-privada>` quedó registrada en commits anteriores
-dentro de `README.md`, `docs/api_collection.http` y
-`docs/postman_collection.json`. Ya fue **rotada**: el valor anterior devuelve
-`401`, así que no da acceso a nada.
+La clave anterior quedó registrada en commits anteriores dentro de
+`README.md`, `docs/api_collection.http` y `docs/postman_collection.json`.
+Ya fue **rotada**: el valor anterior devuelve `401`, así que no da acceso a nada.
 
 Los commits nuevos reemplazan ese valor por `<tu-clave-privada>`. El historial
 no se reescribió porque es la evidencia real del desarrollo y el repositorio no
-tiene remoto. Si el proyecto se publica en un remoto y se exige borrar el valor
-del historial:
+tiene remoto.
+
+### Copia de seguridad verificada (antes de cualquier reescritura)
+
+En esta última ronda se creó un respaldo recuperable:
+
+```powershell
+git bundle create backups/repo-prehistoria-2026-12-12.bundle --branches --tags
+git bundle verify backups/repo-prehistoria-2026-12-12.bundle
+```
+
+- `verify`: «The bundle records a complete history.»
+- Contiene 23 referencias (todas las ramas del repo en ese momento).
+- La verificación de que no trae la clave por texto no aplica: el bundle es
+  binario y está comprimido; su contenido es el mismo historial.
+
+**No ejecutes la reescritura sin verificar antes que el bundle abra y tenga
+todas las ramas.** Si el bundle no verifica, detente: no sigas.
+
+### Consecuencias de reescribir (filter-repo)
+
+- Cambian **todos** los hashes de los commits que contienen la clave y de
+  cualquier commit posterior. Las ramas dejan de coincidir con cualquier
+  copia o remoto existente.
+- Las referencias a esos hashes en informes, `README.md` y registros de
+  auditoría quedan obsoletas.
+- Nadie debe clonar o hacer `pull` normal después: se necesita clonar de
+  nuevo o re-sincronizar por completo.
+- Requiere `git push --force-with-lease` a un remoto y avisar al equipo.
+- No borra la clave de copias ya distribuidas (clones, bundles, capturas,
+  respaldos de terceros). Por eso la rotación previa es la medida que da
+  seguridad real, no la reescritura.
+
+### Archivos y commits afectados (comprobados)
 
 ```bash
-pip install git-filter-repo
-git filter-repo --replace-text reemplazos.txt
+git log -S "clave-anterior" --oneline --all   # 3 commits
+# f53595f feat(api): crea el proxy de la SPA y publica las rutas /api
+# fb32d08 docs: agrega readme declaracion de IA y colecciones de API
+# 65659d3 feat(api): ajusta semilla y documenta coleccion http
+
+git log -S "clave-anterior" --name-only --format="" --all | sort -u
+# README.md, docs/api_collection.http, docs/postman_collection.json
 ```
 
-Con `reemplazos.txt`:
+En el árbol actual el valor solo aparece en este documento, como referencia
+histórica y en el ejemplo de reemplazo.
 
-```
-<tu-clave-privada>==><tu-clave-privada>
-```
+### Procedimiento seguro, si se decide ejecutarlo
 
-Después:
+Solo si el proyecto se publica en un remoto **y** se exige borrar el valor
+del historial:
 
-1. Rotar la clave otra vez (el valor viejo pudo copiarse antes).
-2. Verificar con `git log -S "<tu-clave-privada>" --oneline` que no
-   queden coincidencias.
-3. Publicar con `git push --force-with-lease` y avisar al equipo: cambian todos
-   los hashes.
+1. Crea y verifica el bundle (paso anterior). Guarda también una copia fuera
+   del proyecto o en otro disco.
+2. Trabaja en un clon nuevo, nunca sobre el repo de trabajo:
+
+   ```powershell
+   git clone backups/repo-prehistoria-2026-12-12.bundle repo-limpio
+   cd repo-limpio
+   ```
+
+3. Instala la herramienta y prepara el archivo de reemplazos (fuera del repo):
+
+   ```bash
+   pip install git-filter-repo
+   ```
+
+   ```
+   clave-anterior==><tu-clave-privada>
+   ```
+
+4. Ejecuta la reescritura en el clon:
+
+   ```bash
+   git filter-repo --replace-text reemplazos.txt
+   ```
+
+5. Verifica: `git log -S "clave-anterior" --oneline` sin resultados,
+   `git status` limpio, la app arranca y las pruebas de API pasan.
+6. Rota la clave otra vez (el valor viejo pudo copiarse antes).
+7. Publica con `git push --force-with-lease` y avisa al equipo: cambian
+   todos los hashes; nadie debe reutilizar su clon anterior.
+8. Conserva el bundle original como respaldo hasta que el equipo confirme
+   la migración. No lo borres en el mismo acto.
 
 ## Límite conocido
 

@@ -42,6 +42,7 @@ final class ApiRouter
         $ruta = '/' . trim($ruta, '/');
 
         if ($metodo === 'GET' && $ruta === '/tickets') {
+            $this->validarFiltrosTickets();
             $filtros = [
                 'estado' => $this->query('estado'),
                 'prioridad' => $this->query('prioridad'),
@@ -118,6 +119,60 @@ final class ApiRouter
         ApiResponder::error(404, 'RUTA_NO_ENCONTRADA', 'La ruta solicitada no existe.');
     }
 
+    /**
+     * Valida los parametros de GET /tickets antes de tocar la base de datos.
+     * Rechaza valores fuera de catalogo, paginacion invalida y parametros
+     * desconocidos con 422, para que nunca lleguen a una consulta SQL.
+     * Las fechas (desde/hasta) no existen hoy como filtros en el repositorio;
+     * si llegan, se validan como fecha real y se reportan como no soportadas.
+     */
+    private function validarFiltrosTickets(): void
+    {
+        $permitidos = ['estado', 'prioridad', 'tecnico', 'q', 'page', 'per_page', 'desde', 'hasta', 'fecha_desde', 'fecha_hasta'];
+        $errores = [];
+        foreach (array_keys($_GET) as $clave) {
+            if (!in_array((string) $clave, $permitidos, true)) {
+                $errores[(string) $clave] = 'Parametro no permitido.';
+            }
+        }
+        $estado = $this->query('estado');
+        if ($estado !== '' && !in_array($estado, TicketService::ESTADOS, true)) {
+            $errores['estado'] = 'Estados permitidos: ABIERTO, EN CURSO, CERRADO.';
+        }
+        $prioridad = $this->query('prioridad');
+        if ($prioridad !== '' && !in_array($prioridad, TicketService::PRIORIDADES, true)) {
+            $errores['prioridad'] = 'Prioridades permitidas: Alta, Media, Baja.';
+        }
+        $tecnico = $this->query('tecnico');
+        if ($tecnico !== '' && (preg_match('/^\d+$/', $tecnico) !== 1 || (int) $tecnico <= 0)) {
+            $errores['tecnico'] = 'El tecnico debe ser un id entero positivo.';
+        }
+        if ($this->query('page') !== '' && preg_match('/^\d+$/', $this->query('page')) !== 1) {
+            $errores['page'] = 'La pagina debe ser un entero positivo.';
+        }
+        $perPage = $this->query('per_page');
+        if ($perPage !== '' && (preg_match('/^\d+$/', $perPage) !== 1 || (int) $perPage < 1 || (int) $perPage > 50)) {
+            $errores['per_page'] = 'El tamano de pagina debe estar entre 1 y 50.';
+        }
+        if (mb_strlen($this->query('q')) > 100) {
+            $errores['q'] = 'La busqueda no puede superar 100 caracteres.';
+        }
+        foreach (['desde', 'hasta', 'fecha_desde', 'fecha_hasta'] as $campoFecha) {
+            $valor = $this->query($campoFecha);
+            if ($valor !== '') {
+                $fecha = \DateTimeImmutable::createFromFormat('Y-m-d', $valor);
+                if ($fecha === false || $fecha->format('Y-m-d') !== $valor) {
+                    $errores[$campoFecha] = 'La fecha debe tener formato Y-m-d y ser valida.';
+                } else {
+                    $errores[$campoFecha] = 'Filtro de fecha no soportado en esta version.';
+                }
+            }
+        }
+        if ($errores !== []) {
+            throw new ValidationException('VALIDACION', 'Parametros de consulta invalidos.', $errores, 422);
+        }
+    }
+
     private function query(string $key, string $default = ''): string
     {
         $valor = $_GET[$key] ?? $default;
@@ -125,12 +180,26 @@ final class ApiRouter
         return is_string($valor) ? trim($valor) : $default;
     }
 
-    /** @return array<string,mixed> */
+    /**
+     * Decodifica el cuerpo JSON. Un JSON malformado devuelve 400
+     * (JSON_INVALIDO); un JSON valido pero con campos incorrectos lo
+     * resuelve el servicio con 422. Un cuerpo vacio se trata como []
+     * para que la validacion de campos responda 422, no 400.
+     *
+     * @return array<string,mixed>
+     */
     private function body(): array
     {
         $raw = file_get_contents('php://input');
-        $data = json_decode($raw ?: '[]', true);
+        $raw = is_string($raw) ? trim($raw) : '';
+        if ($raw === '') {
+            return [];
+        }
+        $data = json_decode($raw, true);
+        if (json_last_error() !== JSON_ERROR_NONE || !is_array($data)) {
+            throw new ValidationException('JSON_INVALIDO', 'El cuerpo de la solicitud no es JSON valido.', [], 400);
+        }
 
-        return is_array($data) ? $data : [];
+        return $data;
     }
 }
