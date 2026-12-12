@@ -4,8 +4,8 @@
 (() => {
     'use strict';
 
-    const API = (window.APP_CONFIG && window.APP_CONFIG.apiBase) || 'api/index.php';
-    const KEY = (window.APP_CONFIG && window.APP_CONFIG.apiKey) || '';
+    const API = (window.APP_CONFIG && window.APP_CONFIG.apiBase) || 'api/spa.php';
+    const TOKEN = (window.APP_CONFIG && window.APP_CONFIG.apiToken) || '';
     const state = {
         page: 1,
         perPage: 10,
@@ -24,7 +24,11 @@
     })[c]);
 
     async function api(path, options = {}) {
-        const opts = { ...options, headers: { 'X-API-Key': KEY, ...(options.headers || {}) } };
+        const opts = {
+            credentials: 'same-origin',
+            ...options,
+            headers: { 'X-Api-Token': TOKEN, ...(options.headers || {}) },
+        };
         if (opts.body && typeof opts.body !== 'string') {
             opts.headers['Content-Type'] = 'application/json';
             opts.body = JSON.stringify(opts.body);
@@ -84,6 +88,7 @@
             tickets: ['Gestión', 'Tickets'],
             tecnicos: ['Gestión', 'Técnicos'],
             categorias: ['Gestión', 'Categorías'],
+            api: ['Sistema', 'API Reference'],
             acerca: ['Sistema', 'Acerca de'],
         };
         const [k, t] = titles[view] || titles.dashboard;
@@ -99,6 +104,8 @@
         e.preventDefault();
         setView(el.dataset.view);
     }));
+
+    document.querySelectorAll('[data-endpoint] .endpoint-head').forEach((head) => head.addEventListener('click', () => head.parentElement.classList.toggle('open')));
 
     $('sidebarToggle').addEventListener('click', () => $('sidebar').classList.toggle('open'));
     $('btnRefresh').addEventListener('click', async () => {
@@ -131,7 +138,7 @@
             const r = await api('/resumen');
             const p = r.por_estado || {};
             $('statsGrid').innerHTML = [
-                statCard('bi-collection-fill', r.total, 'Total tickets', 'blue'),
+                statCard('bi-collection-fill', r.total, 'Total tickets', 'emerald'),
                 statCard('bi-hourglass-split', p.ABIERTO || 0, 'Abiertos', 'navy'),
                 statCard('bi-gear-wide-connected', p['EN CURSO'] || 0, 'En curso', 'amber'),
                 statCard('bi-check2-square', p.CERRADO || 0, 'Cerrados', 'green'),
@@ -161,28 +168,78 @@
         }).join('');
     }
 
+    const estadoCarga = (carga) => carga >= 5
+        ? { chip: 'chip-full', label: 'Al tope', icon: 'bi-slash-circle' }
+        : carga >= 3
+            ? { chip: 'chip-mid', label: 'Carga alta', icon: 'bi-exclamation-circle' }
+            : { chip: 'chip-free', label: 'Disponible', icon: 'bi-check-circle' };
+    const colorCarga = (carga) => carga >= 5 ? 'var(--red)' : carga >= 3 ? 'var(--amber)' : 'var(--emerald)';
+    const iniciales = (t) => `${(t.nombres || '?')[0]}${(t.apellidos || '?')[0]}`.toUpperCase();
+
     function renderTeamCards() {
-        $('teamCards').innerHTML = state.tecnicos.map((t) => {
+        const el = $('teamCards');
+        if (!state.tecnicos.length) {
+            el.innerHTML = '<div class="empty-state"><i class="bi bi-people"></i>No hay técnicos activos registrados.</div>';
+            renderTeamSummary();
+            return;
+        }
+        el.innerHTML = state.tecnicos.map((t) => {
             const pct = Math.min(100, (t.carga / 5) * 100);
-            const color = t.carga >= 5 ? 'var(--red)' : t.carga >= 3 ? 'var(--amber)' : 'var(--green)';
+            const estado = estadoCarga(t.carga);
             return `<div class="mini-card">
                 <div class="mini-card-head">
-                    <div class="mini-avatar">${esc(t.nombres[0])}${esc(t.apellidos[0])}</div>
-                    <div><h6>${esc(t.nombres)} ${esc(t.apellidos)}</h6><small>${esc(t.especialidad || 'Soporte general')}</small></div>
+                    <div class="mini-avatar">${esc(iniciales(t))}</div>
+                    <div class="flex-grow-1 min-w-0">
+                        <h6>${esc(t.nombres)} ${esc(t.apellidos)}</h6>
+                        <small>${esc(t.especialidad || 'Soporte general')}</small>
+                    </div>
+                    <span class="chip ${estado.chip}"><i class="bi ${estado.icon}"></i>${estado.label}</span>
                 </div>
-                <div class="load-head mt-3"><span class="load-count">Carga activa</span><span class="load-count">${t.carga}/5</span></div>
-                <div class="progress"><div class="progress-bar" style="width:${pct}%;background:${color}"></div></div>
-                <small class="text-muted d-block mt-2">Código ${esc(t.codigo)}</small>
+                <div class="card-meta">
+                    <div><span class="meta-label">Código</span><div class="small fw-semibold">${esc(t.codigo)}</div></div>
+                    <div class="text-end"><span class="meta-label">Carga activa</span><div class="small fw-semibold">${t.carga} / 5</div></div>
+                </div>
+                <div class="progress mt-2"><div class="progress-bar" style="width:${pct}%;background:${colorCarga(t.carga)}"></div></div>
             </div>`;
         }).join('');
+        renderTeamSummary();
     }
 
+    function renderTeamSummary() {
+        const total = state.tecnicos.length;
+        const disponibles = state.tecnicos.filter((t) => t.carga < 5).length;
+        const tope = total - disponibles;
+        const activos = state.tecnicos.reduce((sum, t) => sum + Number(t.carga || 0), 0);
+        $('teamSummary').innerHTML = `
+            <div class="summary-pill"><i class="bi bi-people-fill" style="color:var(--forest-700)"></i><div><strong>${total}</strong><span>Técnicos activos</span></div></div>
+            <div class="summary-pill"><i class="bi bi-check-circle-fill" style="color:var(--emerald)"></i><div><strong>${disponibles}</strong><span>Disponibles</span></div></div>
+            <div class="summary-pill"><i class="bi bi-slash-circle-fill" style="color:var(--red)"></i><div><strong>${tope}</strong><span>Al tope de carga</span></div></div>
+            <div class="summary-pill"><i class="bi bi-ticket-detailed-fill" style="color:var(--amber)"></i><div><strong>${activos}</strong><span>Tickets activos asignados</span></div></div>`;
+    }
+
+    const ICONO_CATEGORIA = {
+        hardware: 'bi-cpu', software: 'bi-window-stack', red: 'bi-router', otro: 'bi-three-dots',
+    };
+
     function renderCategoryCards() {
-        $('categoryCards').innerHTML = state.categorias.map((c) => `
-            <div class="mini-card"><div class="mini-card-head">
-                <div class="mini-avatar"><i class="bi bi-tag"></i></div>
-                <div><h6>${esc(c.nombres)}</h6><small>ID ${c.id} · Activa</small></div>
-            </div></div>`).join('');
+        const el = $('categoryCards');
+        if (!state.categorias.length) {
+            el.innerHTML = '<div class="empty-state"><i class="bi bi-tags"></i>No hay categorías activas.</div>';
+            return;
+        }
+        el.innerHTML = state.categorias.map((c) => {
+            const icono = ICONO_CATEGORIA[String(c.nombres).toLowerCase()] || 'bi-tag';
+            return `<div class="mini-card">
+                <div class="mini-card-head">
+                    <div class="cat-head-icon"><i class="bi ${icono}"></i></div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="cat-name">${esc(c.nombres)}</div>
+                        <div class="cat-id">ID ${Number(c.id)}</div>
+                    </div>
+                    <span class="chip chip-free"><i class="bi bi-check-circle"></i>Activa</span>
+                </div>
+            </div>`;
+        }).join('');
     }
 
     async function cargarRecientes() {
@@ -233,11 +290,19 @@
 
     function renderPaginacion(page, pages) {
         const el = $('pagination');
-        let html = `<button ${page <= 1 ? 'disabled' : ''} data-page="${page - 1}">‹</button>`;
-        for (let i = 1; i <= pages; i++) {
-            html += `<button class="${i === page ? 'active' : ''}" data-page="${i}">${i}</button>`;
+        const total = Math.max(1, pages);
+        let html = `<button ${page <= 1 ? 'disabled' : ''} data-page="${page - 1}" aria-label="Anterior">‹</button>`;
+        const ventana = [];
+        for (let i = 1; i <= total; i++) {
+            if (i === 1 || i === total || Math.abs(i - page) <= 1) ventana.push(i);
         }
-        html += `<button ${page >= pages ? 'disabled' : ''} data-page="${page + 1}">›</button>`;
+        let previo = 0;
+        ventana.forEach((i) => {
+            if (previo && i - previo > 1) html += '<button class="dots" disabled>…</button>';
+            html += `<button class="${i === page ? 'active' : ''}" data-page="${i}">${i}</button>`;
+            previo = i;
+        });
+        html += `<button ${page >= total ? 'disabled' : ''} data-page="${page + 1}" aria-label="Siguiente">›</button>`;
         el.innerHTML = html;
         el.querySelectorAll('button[data-page]').forEach((b) => b.addEventListener('click', () => {
             state.page = Number(b.dataset.page);
@@ -270,10 +335,42 @@
     });
 
     /* ---------- Registro ---------- */
+    const CAMPOS_API = {
+        codigo_usuario: 'nuevoCodigo', categoria_id: 'nuevoCategoria',
+        descripcion: 'nuevoDescripcion', prioridad: 'nuevoPrioridad', tecnico_id: 'nuevoTecnico',
+    };
+
+    function limpiarValidacion() {
+        Object.values(CAMPOS_API).forEach((id) => $(id).classList.remove('is-invalid', 'is-valid'));
+    }
+
+    function marcarInvalido(id, mensaje) {
+        $(id).classList.add('is-invalid');
+        const hint = $(id).parentElement.querySelector('.field-hint');
+        if (hint && mensaje) { hint.textContent = mensaje; hint.className = 'field-hint bad'; }
+    }
+
+    function validarFormulario() {
+        let ok = true;
+        if (!$('nuevoCodigo').value.trim()) { marcarInvalido('nuevoCodigo', 'Escribe el código del solicitante.'); ok = false; }
+        if (!$('nuevoCategoria').value) { $('nuevoCategoria').classList.add('is-invalid'); ok = false; }
+        if (!$('nuevoPrioridad').value) { $('nuevoPrioridad').classList.add('is-invalid'); ok = false; }
+        if (!$('nuevoTecnico').value) { $('nuevoTecnico').classList.add('is-invalid'); ok = false; }
+        const n = $('nuevoDescripcion').value.trim().length;
+        if (n < 20 || n > 1000) {
+            marcarInvalido('nuevoDescripcion', 'La descripción debe tener entre 20 y 1000 caracteres.');
+            ok = false;
+        }
+        return ok;
+    }
+
     function abrirNuevo() {
         $('formNuevo').reset();
+        limpiarValidacion();
         $('usuarioHint').textContent = '';
         $('usuarioHint').className = 'field-hint';
+        $('descripcionHint').textContent = '';
+        $('descripcionHint').className = 'field-hint';
         $('formError').classList.add('d-none');
         $('charCount').textContent = '0 / 1000';
         $('nuevoCategoria').innerHTML = '<option value="">Seleccionar</option>' + state.categorias
@@ -324,6 +421,21 @@
         const n = e.target.value.length;
         $('charCount').textContent = `${n} / 1000`;
         $('charCount').style.color = n < 20 ? 'var(--red)' : 'var(--muted)';
+        if (n >= 20 && n <= 1000) {
+            e.target.classList.remove('is-invalid');
+            e.target.classList.add('is-valid');
+            $('descripcionHint').textContent = 'Longitud válida.';
+            $('descripcionHint').className = 'field-hint ok';
+        } else {
+            e.target.classList.remove('is-valid');
+            $('descripcionHint').textContent = '';
+        }
+    });
+
+    Object.values(CAMPOS_API).forEach((id) => {
+        const el = $(id);
+        const evento = el.tagName === 'SELECT' ? 'change' : 'input';
+        el.addEventListener(evento, () => el.classList.remove('is-invalid'));
     });
 
     $('formNuevo').addEventListener('submit', async (e) => {
@@ -331,6 +443,11 @@
         const btn = $('btnGuardar');
         const errorBox = $('formError');
         errorBox.classList.add('d-none');
+        limpiarValidacion();
+        if (!validarFormulario()) {
+            toast('Revisa los campos marcados.', 'error');
+            return;
+        }
         btn.disabled = true;
         try {
             const ticket = await api('/tickets', {
@@ -347,8 +464,12 @@
             toast(`Ticket ${ticket.numero} registrado`, 'success');
             await Promise.all([cargarResumen(), cargarRecientes(), cargarTickets(), cargarTecnicos(), cargarCategorias()]);
         } catch (err) {
-            const campos = Object.values(err.fields || {});
-            errorBox.innerHTML = `<strong>${esc(err.message)}</strong>${campos.length ? '<ul class="mb-0 mt-2">' + campos.map((c) => `<li>${esc(c)}</li>`).join('') + '</ul>' : ''}`;
+            const campos = Object.entries(err.fields || {});
+            campos.forEach(([campo]) => {
+                const id = CAMPOS_API[campo];
+                if (id) $(id).classList.add('is-invalid');
+            });
+            errorBox.innerHTML = `<strong>${esc(err.message)}</strong>${campos.length ? '<ul class="mb-0 mt-2">' + campos.map(([, c]) => `<li>${esc(c)}</li>`).join('') + '</ul>' : ''}`;
             errorBox.classList.remove('d-none');
         } finally { btn.disabled = false; }
     });
