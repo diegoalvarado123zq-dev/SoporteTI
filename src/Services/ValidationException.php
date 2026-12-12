@@ -6,29 +6,16 @@ namespace App\Services;
 
 use RuntimeException;
 
-final class ValidationException extends RuntimeException
+/** Error de validacion o regla de negocio con codigo y campos para la API. */
+class ValidationException extends RuntimeException
 {
+    /** @param array<string,string> $fields */
     public function __construct(
-        private readonly array $fields,
-        private readonly int $status = 422,
-        private readonly string $errorCode = 'VALIDATION_ERROR',
-        string $message = 'Datos de entrada invalidos.'
+        public readonly string $errorCode,
+        string $message,
+        public readonly array $fields = [],
+        public readonly int $status = 422,
     ) {
         parent::__construct($message);
-    }
-
-    public function fields(): array
-    {
-        return $this->fields;
-    }
-
-    public function statusCode(): int
-    {
-        return $this->status;
-    }
-
-    public function errorCode(): string
-    {
-        return $this->errorCode;
     }
 }

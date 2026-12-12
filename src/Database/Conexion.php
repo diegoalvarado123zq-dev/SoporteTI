@@ -8,40 +8,42 @@ use PDO;
 use PDOException;
 use RuntimeException;
 
+/** Fabrica de conexiones PDO. Unica fuente de acceso a la base de datos. */
 final class Conexion
 {
-    private array $config;
-    private ?PDO $pdo = null;
+    private static ?PDO $instance = null;
 
-    public function __construct(array $dbConfig)
+    /** @param array{db:array<string,mixed>,timezone:string} $config */
+    public static function crear(array $config): PDO
     {
-        $this->config = $dbConfig;
-    }
-
-    public function conectar(): PDO
-    {
-        if ($this->pdo !== null) {
-            return $this->pdo;
+        if (self::$instance instanceof PDO) {
+            return self::$instance;
         }
+
+        $db = $config['db'];
+        $dsn = sprintf(
+            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
+            $db['host'],
+            $db['port'],
+            $db['database'],
+            $db['charset'],
+        );
 
         try {
-            $dsn = sprintf(
-                'mysql:host=%s;dbname=%s;charset=%s',
-                $this->config['host'],
-                $this->config['name'],
-                $this->config['charset'] ?? 'utf8mb4'
-            );
-
-            $this->pdo = new PDO($dsn, $this->config['user'], $this->config['pass'], [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            $pdo = new PDO($dsn, $db['username'], $db['password'], [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::ATTR_EMULATE_PREPARES   => false,
             ]);
-
-            return $this->pdo;
-        } catch (PDOException $e) {
-            error_log($e->getMessage());
-            throw new RuntimeException('Error al conectar con la base de datos.');
+            $pdo->exec("SET time_zone = '+00:00'");
+        } catch (PDOException) {
+            // Nunca exponer mensajes SQL al cliente.
+            throw new RuntimeException('No fue posible conectar con la base de datos.', 500);
         }
+
+        date_default_timezone_set($config['timezone']);
+        self::$instance = $pdo;
+
+        return $pdo;
     }
 }
