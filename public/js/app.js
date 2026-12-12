@@ -16,6 +16,7 @@
         modalNuevo: null,
         modalDetalle: null,
         modalReasignar: null,
+        modalCerrar: null,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -534,11 +535,49 @@
     }
 
     function cerrarTicket(t) {
-        const solucion = window.prompt('Solución aplicada (obligatoria):');
-        if (solucion === null) return;
-        if (solucion.trim().length < 5) { toast('La solución debe tener al menos 5 caracteres.', 'error'); return; }
-        cambiarEstado(t.numero, 'CERRADO', 'Solución registrada por el auxiliar de TI.', solucion.trim());
+        state.currentTicket = t;
+        $('cerrarNumero').textContent = t.numero;
+        $('cerrarSolucion').value = '';
+        $('cerrarSolucion').classList.remove('is-invalid');
+        const hint = $('cerrarHint');
+        hint.textContent = '';
+        hint.className = 'field-hint';
+        $('cerrarError').classList.add('d-none');
+        state.modalCerrar.show();
+        setTimeout(() => $('cerrarSolucion').focus(), 300);
     }
+
+    $('btnCerrarConfirm').addEventListener('click', async () => {
+        const t = state.currentTicket;
+        if (!t) return;
+        const solucion = $('cerrarSolucion').value.trim();
+        if (solucion.length < 5) {
+            $('cerrarSolucion').classList.add('is-invalid');
+            const hint = $('cerrarHint');
+            hint.textContent = 'La solución es obligatoria (mínimo 5 caracteres).';
+            hint.className = 'field-hint bad';
+            toast('La solución debe tener al menos 5 caracteres.', 'error');
+            return;
+        }
+        $('btnCerrarConfirm').disabled = true;
+        try {
+            await api(`/tickets/${encodeURIComponent(t.numero)}/estado`, {
+                method: 'PATCH',
+                body: { estado: 'CERRADO', observacion: 'Solución registrada por el auxiliar de TI.', solucion },
+            });
+            state.modalCerrar.hide();
+            state.modalDetalle.hide();
+            toast(`Ticket ${t.numero} cerrado`, 'success');
+            await Promise.all([cargarResumen(), cargarRecientes(), cargarTickets(), cargarTecnicos()]);
+        } catch (err) {
+            $('cerrarError').textContent = err.message;
+            $('cerrarError').classList.remove('d-none');
+        } finally { $('btnCerrarConfirm').disabled = false; }
+    });
+
+    $('cerrarSolucion').addEventListener('input', () => {
+        $('cerrarSolucion').classList.remove('is-invalid');
+    });
 
     function abrirReasignar(t) {
         const disp = state.tecnicos.filter((x) => x.id !== t.tecnico_id && x.carga < 5);
@@ -572,6 +611,7 @@
         state.modalNuevo = new bootstrap.Modal($('modalNuevo'));
         state.modalDetalle = new bootstrap.Modal($('modalDetalle'));
         state.modalReasignar = new bootstrap.Modal($('modalReasignar'));
+        state.modalCerrar = new bootstrap.Modal($('modalCerrar'));
         await Promise.all([cargarCategorias(), cargarTecnicos(), cargarResumen(), cargarRecientes(), cargarTickets()]);
     });
 })();

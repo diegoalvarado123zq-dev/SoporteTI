@@ -609,6 +609,22 @@ Content-Type: application/json
     </div>
 </div>
 
+<!-- Modal: Cerrar ticket -->
+<div class="modal fade" id="modalCerrar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content custom-modal">
+            <div class="modal-header"><div><h5 class="modal-title">Cerrar ticket <span id="cerrarNumero"></span></h5><p class="modal-sub">Describe la solución aplicada</p></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <label class="form-label-custom" for="cerrarSolucion">Solución aplicada <span class="req">*</span></label>
+                <textarea class="form-input-custom" id="cerrarSolucion" rows="4" maxlength="1000" placeholder="Solución aplicada (mínimo 5 caracteres)"></textarea>
+                <div id="cerrarHint" class="field-hint"></div>
+                <div id="cerrarError" class="alert alert-danger-custom d-none"></div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-outline-custom" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-custom" id="btnCerrarConfirm">Confirmar cierre</button></div>
+        </div>
+    </div>
+</div>
+
 <!-- Toast container -->
 <div class="toast-stack" id="toastStack"></div>
 

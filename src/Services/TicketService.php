@@ -93,9 +93,10 @@ final class TicketService
         $tecnico = $tecnicoId > 0 ? $this->tecnicos->findActivoById($tecnicoId) : null;
         if ($tecnico === null) {
             $errores['tecnico_id'] = 'El tecnico seleccionado no existe o esta inactivo.';
-        } elseif ($this->tecnicos->cargaActiva($tecnicoId) >= self::MAX_TICKETS_TECNICO) {
-            $errores['tecnico_id'] = 'El tecnico ya tiene 5 tickets activos y no puede recibir mas.';
         }
+        // La comprobacion del tope se hace dentro de la transaccion, con el
+        // tecnico bloqueado (FOR UPDATE): dos peticiones simultaneas no pueden
+        // ocupar el mismo cupo. Ver TecnicoRepository::findActivoByIdForUpdate.
 
         if ($errores !== []) {
             throw new ValidationException('VALIDACION', 'No fue posible registrar el ticket.', $errores, 422);
@@ -103,6 +104,13 @@ final class TicketService
 
         $this->tickets->beginTransaction();
         try {
+            $tecnicoBloqueado = $this->tecnicos->findActivoByIdForUpdate($tecnicoId);
+            if ($tecnicoBloqueado === null) {
+                throw new ValidationException('VALIDACION', 'No fue posible registrar el ticket.', ['tecnico_id' => 'El tecnico seleccionado no existe o esta inactivo.'], 422);
+            }
+            if ($this->tecnicos->cargaActiva($tecnicoId) >= self::MAX_TICKETS_TECNICO) {
+                throw new ValidationException('TOPE_CARGA', 'El tecnico ya tiene 5 tickets activos y no puede recibir mas.', ['tecnico_id' => 'El tecnico ya tiene 5 tickets activos y no puede recibir mas.'], 422);
+            }
             $anio = (int) date('Y');
             $numero = $this->tickets->siguienteNumero($anio);
             $fechaLimite = $this->sla->calcularFechaLimite(
@@ -198,17 +206,30 @@ final class TicketService
             throw new ValidationException('TOPE_CARGA', 'El tecnico ya tiene 5 tickets activos y no puede recibir mas.', [], 409);
         }
 
+        // Revalidacion dentro de transaccion: TicketRepository::reasignar bloquea
+        // al tecnico destino (FOR UPDATE) y vuelve a contar su carga antes de asignar.
         $observacion = trim((string) ($body['observacion'] ?? ''));
         if ($observacion === '') {
             $observacion = 'Reasignacion de tecnico.';
         }
 
-        $this->tickets->reasignar(
-            (int) $ticket['id'],
-            $nuevoId,
-            (int) $ticket['tecnico_id'],
-            $observacion,
-        );
+        try {
+            $this->tickets->reasignar(
+                (int) $ticket['id'],
+                $nuevoId,
+                (int) $ticket['tecnico_id'],
+                $observacion,
+                self::MAX_TICKETS_TECNICO,
+            );
+        } catch (\RuntimeException $e) {
+            if ($e->getMessage() === 'TOPE_CARGA') {
+                throw new ValidationException('TOPE_CARGA', 'El tecnico ya tiene 5 tickets activos y no puede recibir mas.', [], 409);
+            }
+            if ($e->getMessage() === 'TECNICO_NO_ACTIVO') {
+                throw new ValidationException('TECNICO_INVALIDO', 'El tecnico no existe o esta inactivo.', ['tecnico_id' => 'Tecnico invalido.'], 422);
+            }
+            throw $e;
+        }
 
         return $this->detalle($numero) ?? [];
     }
