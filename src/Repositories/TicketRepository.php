@@ -38,8 +38,12 @@ final class TicketRepository
             $params['tecnico'] = (int) $filtros['tecnico'];
         }
         if (($filtros['q'] ?? '') !== '') {
-            $where[] = '(tk.numero LIKE :q OR u.nombres LIKE :q OR u.apellidos LIKE :q)';
-            $params['q'] = '%' . $filtros['q'] . '%';
+            // PDO con prepares nativos no permite reutilizar un marcador: uno por columna.
+            $where[] = '(tk.numero LIKE :q1 OR u.nombres LIKE :q2 OR u.apellidos LIKE :q3)';
+            $patron = '%' . $filtros['q'] . '%';
+            $params['q1'] = $patron;
+            $params['q2'] = $patron;
+            $params['q3'] = $patron;
         }
 
         $condicion = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
