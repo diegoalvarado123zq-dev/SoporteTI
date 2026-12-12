@@ -14,7 +14,7 @@ final class UsuarioRepository
     public function findByCodigoActivo(string $codigo): ?array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT codigo, nombres, apellidos, cargo, area
+            'SELECT id, codigo, nombres, apellidos, cargo, area
                FROM usuarios
               WHERE codigo = :codigo AND activo = 1
               LIMIT 1'

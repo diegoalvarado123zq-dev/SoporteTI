@@ -1,209 +1,129 @@
-@baseUrl = http://localhost/prueba_tickets
-@apiKey = mi-clave-secreta-ti-2026
+### Coleccion HTTP - API de Tickets
+### Base: http://localhost/prueba_tickets/public/api/index.php
+### Todas las peticiones requieren X-API-Key.
 
-### =========================================================
-### AUTH / ERROR 401 - Sin API Key
-### =========================================================
-GET {{baseUrl}}/api/tecnicos
+@base = http://127.0.0.1:8099/api
+@apikey = <tu-clave-privada>
 
-### =========================================================
-### USUARIOS
-### =========================================================
+### Lista paginada (200)
+GET {{base}}/tickets?page=1&per_page=10
+X-API-Key: {{apikey}}
 
-### 200 - Consultar usuario existente
-GET {{baseUrl}}/api/usuarios/U001
-X-API-Key: {{apiKey}}
+### Lista filtrada por estado y prioridad (200)
+GET {{base}}/tickets?estado=ABIERTO&prioridad=Alta
+X-API-Key: {{apikey}}
 
-### 404 - Usuario no encontrado
-GET {{baseUrl}}/api/usuarios/NO_EXISTE
-X-API-Key: {{apiKey}}
+### Lista filtrada por tecnico y texto (200)
+GET {{base}}/tickets?tecnico=1&q=Ana
+X-API-Key: {{apikey}}
 
-### =========================================================
-### TECNICOS
-### =========================================================
+### Detalle con historial (200)
+GET {{base}}/tickets/TK-2026-000001
+X-API-Key: {{apikey}}
 
-### 200 - Listar tecnicos activos con carga
-GET {{baseUrl}}/api/tecnicos
-X-API-Key: {{apiKey}}
+### Detalle inexistente (404)
+GET {{base}}/tickets/TK-2026-999999
+X-API-Key: {{apikey}}
 
-### =========================================================
-### CATEGORIAS
-### =========================================================
+### Sin API key (401)
+GET {{base}}/tickets
 
-### 200 - Listar categorias activas
-GET {{baseUrl}}/api/categorias
-X-API-Key: {{apiKey}}
+### API key invalida (401)
+GET {{base}}/tickets
+X-API-Key: incorrecta
 
-### =========================================================
-### TICKETS - CONSULTA
-### =========================================================
+### Buscar usuario activo (200)
+GET {{base}}/usuarios/U001
+X-API-Key: {{apikey}}
 
-### 200 - Listar tickets (paginado)
-GET {{baseUrl}}/api/tickets?page=1&per_page=10
-X-API-Key: {{apiKey}}
+### Buscar usuario inactivo (404)
+GET {{base}}/usuarios/U010
+X-API-Key: {{apikey}}
 
-### 200 - Listar tickets con filtros
-GET {{baseUrl}}/api/tickets?estado=ABIERTO&prioridad=Alta&tecnico=1&q=correo
-X-API-Key: {{apiKey}}
+### Tecnicos activos con carga (200)
+GET {{base}}/tecnicos
+X-API-Key: {{apikey}}
 
-### 200 - Detalle de ticket
-GET {{baseUrl}}/api/tickets/TK-2026-000001
-X-API-Key: {{apiKey}}
+### Categorias desde BD (200)
+GET {{base}}/categorias
+X-API-Key: {{apikey}}
 
-### 404 - Ticket no encontrado
-GET {{baseUrl}}/api/tickets/TK-2099-999999
-X-API-Key: {{apiKey}}
+### Tablero resumen (200)
+GET {{base}}/resumen
+X-API-Key: {{apikey}}
 
-### =========================================================
-### TICKETS - CREACION
-### =========================================================
-
-### 201 - Crear ticket (exito)
-POST {{baseUrl}}/api/tickets
+### Registrar ticket (201)
+POST {{base}}/tickets
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
-  "usuario_codigo": "U001",
-  "categoria_id": 2,
-  "tecnico_id": 3,
+  "codigo_usuario": "U001",
+  "categoria_id": 3,
+  "descripcion": "Falla de conectividad intermitente en el puesto de trabajo",
   "prioridad": "Alta",
-  "descripcion": "El equipo presenta fallas intermitentes al iniciar sesion en la red corporativa."
+  "tecnico_id": 1
 }
 
-### 422 - Validacion (descripcion corta / campos faltantes)
-POST {{baseUrl}}/api/tickets
+### Registrar ticket con errores de validacion (422)
+POST {{base}}/tickets
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
-  "usuario_codigo": "U001",
-  "categoria_id": 1,
-  "tecnico_id": 1,
-  "prioridad": "Alta",
-  "descripcion": "muy corta"
+  "codigo_usuario": "U010",
+  "categoria_id": 99,
+  "descripcion": "corto",
+  "prioridad": "Urgente",
+  "tecnico_id": 4
 }
 
-### 422 - Usuario inactivo/no valido
-POST {{baseUrl}}/api/tickets
+### Cambiar a EN CURSO (200)
+PATCH {{base}}/tickets/TK-2026-000004/estado
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
-
-{
-  "usuario_codigo": "U010",
-  "categoria_id": 1,
-  "tecnico_id": 1,
-  "prioridad": "Media",
-  "descripcion": "Usuario inactivo no debe poder registrar tickets de soporte."
-}
-
-### 409/422 segun regla - Tecnico al tope (usar un tecnico con 5 activos)
-POST {{baseUrl}}/api/tickets
-Content-Type: application/json
-X-API-Key: {{apiKey}}
-
-{
-  "usuario_codigo": "U001",
-  "categoria_id": 1,
-  "tecnico_id": 1,
-  "prioridad": "Baja",
-  "descripcion": "Prueba de bloqueo por limite de 5 tickets activos asignados al tecnico."
-}
-
-### =========================================================
-### TICKETS - CAMBIO DE ESTADO
-### =========================================================
-
-### 200 - Cambiar estado ABIERTO -> EN CURSO
-PATCH {{baseUrl}}/api/tickets/TK-2026-000001/estado
-Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
   "estado": "EN CURSO",
-  "observacion": "Tecnico inicia diagnostico."
+  "observacion": "Tecnico inicia diagnostico"
 }
 
-### 200 - Cambiar estado EN CURSO -> CERRADO (requiere observacion/solucion)
-PATCH {{baseUrl}}/api/tickets/TK-2026-000001/estado
+### Transicion invalida ABIERTO -> CERRADO (409)
+PATCH {{base}}/tickets/TK-2026-000004/estado
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
   "estado": "CERRADO",
-  "observacion": "Se reemplazo el componente defectuoso y se valido el funcionamiento."
+  "observacion": "Intento de salto de estado"
 }
 
-### 422 - Cierre sin solucion/observacion
-PATCH {{baseUrl}}/api/tickets/TK-2026-000002/estado
+### Cerrar sin solucion (422)
+PATCH {{base}}/tickets/TK-2026-000004/estado
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
   "estado": "CERRADO",
   "observacion": ""
 }
 
-### 409 - Transicion invalida (ABIERTO -> CERRADO)
-PATCH {{baseUrl}}/api/tickets/TK-2026-000003/estado
+### Reasignar tecnico (200)
+PATCH {{base}}/tickets/TK-2026-000004/tecnico
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
-
-{
-  "estado": "CERRADO",
-  "observacion": "Intento de saltar flujo."
-}
-
-### 409 - Transicion invalida (ticket cerrado)
-PATCH {{baseUrl}}/api/tickets/TK-2026-000015/estado
-Content-Type: application/json
-X-API-Key: {{apiKey}}
-
-{
-  "estado": "EN CURSO",
-  "observacion": "Intento de reabrir ticket cerrado."
-}
-
-### =========================================================
-### TICKETS - REASIGNACION
-### =========================================================
-
-### 200 - Reasignar tecnico
-PATCH {{baseUrl}}/api/tickets/TK-2026-000003/tecnico
-Content-Type: application/json
-X-API-Key: {{apiKey}}
-
-{
-  "tecnico_id": 3,
-  "observacion": "Reasignado por balance de carga."
-}
-
-### 409 - Tecnico al tope al reasignar (usar tecnico con 5 activos)
-PATCH {{baseUrl}}/api/tickets/TK-2026-000011/tecnico
-Content-Type: application/json
-X-API-Key: {{apiKey}}
-
-{
-  "tecnico_id": 1,
-  "observacion": "Prueba de tope de carga."
-}
-
-### 409 - No reasignar ticket cerrado
-PATCH {{baseUrl}}/api/tickets/TK-2026-000015/tecnico
-Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
   "tecnico_id": 2,
-  "observacion": "No debe permitirse."
+  "observacion": "Reasignado por especialidad"
 }
 
-### 422 - Tecnico inexistente/invalido
-PATCH {{baseUrl}}/api/tickets/TK-2026-000003/tecnico
+### Reasignar a tecnico al tope de carga (409)
+PATCH {{base}}/tickets/TK-2026-000004/tecnico
+X-API-Key: {{apikey}}
 Content-Type: application/json
-X-API-Key: {{apiKey}}
 
 {
-  "tecnico_id": 999,
-  "observacion": "Tecnico no existe."
+  "tecnico_id": 2,
+  "observacion": "Debe fallar por tope de carga"
 }
