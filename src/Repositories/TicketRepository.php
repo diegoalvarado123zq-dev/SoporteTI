@@ -8,7 +8,7 @@ use PDO;
 
 final class TicketRepository
 {
-    private const COLUMNAS = 'tk.numero, CONCAT(u.nombres, " ", u.apellidos) AS usuario,
+    private const COLUMNAS = 'tk.id, tk.numero, CONCAT(u.nombres, " ", u.apellidos) AS usuario,
         c.nombres AS categoria, tk.prioridad,
         CONCAT(t.nombres, " ", t.apellidos) AS tecnico, tk.estado,
         tk.fecha_creacion, tk.fecha_limite, tk.descripcion, tk.solucion,
@@ -118,8 +118,8 @@ final class TicketRepository
      */
     public function crear(array $datos, string $numero, string $fechaLimite): array
     {
-        $this->pdo->beginTransaction();
-        try {
+        // La transaccion la gestiona TicketService (incluye el consecutivo).
+        {
             $stmt = $this->pdo->prepare(
                 'INSERT INTO tickets (numero, usuario_id, categoria_id, tecnico_id,
                     descripcion, prioridad, estado, fecha_creacion, fecha_limite)
@@ -148,12 +148,6 @@ final class TicketRepository
                 'obs' => 'Ticket registrado por el auxiliar de TI.',
             ]);
 
-            $this->pdo->commit();
-        } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-            throw $e;
         }
 
         return $this->findByNumero($numero) ?? [];
@@ -221,10 +215,15 @@ final class TicketRepository
         try {
             $stmt = $this->pdo->prepare(
                 'UPDATE tickets SET estado = :estado, solucion = :solucion,
-                    fecha_cierre = IF(:estado = "CERRADO", NOW(), NULL)
+                    fecha_cierre = IF(:cerrado = 1, NOW(), NULL)
                   WHERE id = :id'
             );
-            $stmt->execute(['estado' => $estado, 'solucion' => $solucion, 'id' => $id]);
+            $stmt->execute([
+                'estado' => $estado,
+                'solucion' => $solucion,
+                'cerrado' => $estado === 'CERRADO' ? 1 : 0,
+                'id' => $id,
+            ]);
 
             $hist = $this->pdo->prepare(
                 'INSERT INTO ticket_historial (ticket_id, tipo_evento, estado_anterior,

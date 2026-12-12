@@ -35,7 +35,8 @@ final class Conexion
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES   => false,
             ]);
-            $pdo->exec("SET time_zone = '+00:00'");
+            // Alinear MySQL con la zona horaria de la aplicacion (America/Lima = -05:00).
+            $pdo->exec("SET time_zone = '-05:00'");
         } catch (PDOException) {
             // Nunca exponer mensajes SQL al cliente.
             throw new RuntimeException('No fue posible conectar con la base de datos.', 500);
