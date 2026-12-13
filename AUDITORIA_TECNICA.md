@@ -308,7 +308,7 @@ Salvedades honestas (no bloquean la entrega): el cierre completo desde el modal 
 
 ### 5. Seguridad del historial Git
 
-**Estado.** 3 commits (`65659d3`, `fb32d08`, `f53595f`) tocaron `README.md`, `docs/api_collection.http` y `docs/postman_collection.json` con la clave antigua, ya rotada (401 reverificado).
+**Estado.** 3 commits (`1f2f403`, `6b0ca69`, `5c5ed75`) tocaron `README.md`, `docs/api_collection.http` y `docs/postman_collection.json` con la clave antigua, ya rotada (401 reverificado).
 
 **Acción segura.** Se creó el bundle `backups/repo-prehistoria-2026-12-12.bundle` y `git bundle verify` dio OK («records a complete history», 23 referencias). `backups/` se añadió a `.gitignore`. `docs/seguridad-api.md` documenta archivos y commits afectados, consecuencias de reescribir y el procedimiento completo en un clon separado. **No se ejecutó ninguna reescritura** sobre el repo real.
 

@@ -115,7 +115,7 @@ Validación de filtros de `GET /tickets` (antes de tocar la base, **422** si fal
 
 ### Historial de Git y clave antigua
 
-La clave antigua sigue en 3 commits viejos (`65659d3`, `fb32d08`, `f53595f`) que tocaron `README.md`, `docs/api_collection.http` y `docs/postman_collection.json`. Ya está rotada y sin acceso.
+La clave antigua sigue en 3 commits viejos (`1f2f403`, `6b0ca69`, `5c5ed75`) que tocaron `README.md`, `docs/api_collection.http` y `docs/postman_collection.json`. Ya está rotada y sin acceso.
 
 En esta ronda se preparó el procedimiento seguro **sin ejecutarlo**:
 

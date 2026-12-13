@@ -79,9 +79,9 @@ todas las ramas.** Si el bundle no verifica, detente: no sigas.
 
 ```bash
 git log -S "clave-anterior" --oneline --all   # 3 commits
-# f53595f feat(api): crea el proxy de la SPA y publica las rutas /api
-# fb32d08 docs: agrega readme declaracion de IA y colecciones de API
-# 65659d3 feat(api): ajusta semilla y documenta coleccion http
+# 5c5ed75 feat(api): crea el proxy de la SPA y publica las rutas /api
+# 6b0ca69 docs: agrega readme declaracion de IA y colecciones de API
+# 1f2f403 feat(api): ajusta semilla y documenta coleccion http
 
 git log -S "clave-anterior" --name-only --format="" --all | sort -u
 # README.md, docs/api_collection.http, docs/postman_collection.json
@@ -134,3 +134,18 @@ El proxy de la SPA no es autenticación de usuarios: cualquier persona que abra
 la aplicación recibe una sesión válida y puede usar la interfaz. Para un
 entorno real se necesita inicio de sesión (usuarios y contraseñas) y permisos
 por rol. Ese alcance no forma parte de la prueba técnica.
+
+## Limpieza ejecutada antes de publicar (2026-12-12)
+
+El historial se reescribió en un clon separado (`prueba_tickets_limpio`) desde
+el bundle verificado `backups/repo-prepublicacion-2026-12-12-1910.bundle`,
+con `git filter-repo --replace-text`. El valor antiguo ya no aparece en
+ningún commit ni rama (verificado con `git log -S` y `git grep` sobre
+`--all`: 0 resultados).
+
+- 51 commits y 23 ramas conservados. Mensajes conservados.
+- Los hashes antiguos quedaron obsoletos. Los commits que contenían la
+  clave ahora son `1f2f403`, `6b0ca69` y `5c5ed75`.
+- El repo original y los bundles no se modificaron ni se borraron.
+- Aún falta rotar la clave otra vez y publicar con
+  `git push --force-with-lease`. Sin esa orden no se publica.
